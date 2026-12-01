@@ -4,32 +4,45 @@ on:
   push:
     tags:
       - 'v*'
+  # For re-running a release by hand: pick the version tag (not a branch) in "Use workflow from".
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
-  release:
-    permissions:
-      contents: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: ubuntu-22.04
-            args: ''
-          - platform: windows-latest
-            args: ''
-          - platform: macos-latest
-            args: '--target aarch64-apple-darwin'
-          - platform: macos-latest
-            args: '--target x86_64-apple-darwin'
-
-    runs-on: ${{ matrix.platform }}
-
+  verify:
+    name: Verify version and tests
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install dependencies (Ubuntu)
-        if: matrix.platform == 'ubuntu-22.04'
+      - name: Check the tag matches the app version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_TYPE" != "tag" || "$GITHUB_REF_NAME" != v* ]]; then
+            echo "::error::Run this workflow from a version tag (v*), not from '$GITHUB_REF_NAME'."
+            exit 1
+          fi
+          tag="${GITHUB_REF_NAME#v}"
+
+          conf=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          cargo=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -n1)
+          pkg=$(node -p "require('./package.json').version")
+          echo "tag=$tag tauri.conf.json=$conf Cargo.toml=$cargo package.json=$pkg"
+
+          if [[ "$conf" != "$cargo" || "$conf" != "$pkg" ]]; then
+            echo "::error::tauri.conf.json ($conf), Cargo.toml ($cargo) and package.json ($pkg) disagree on the version."
+            exit 1
+          fi
+          # A prerelease tag (v0.4.0-alpha) may sit on the plain version (0.4.0),
+          # since MSI can't take a non-numeric prerelease suffix.
+          if [[ "$tag" != "$conf" && "${tag%%-*}" != "$conf" ]]; then
+            echo "::error::Tag v$tag doesn't match the app version $conf. Bump the version before tagging."
+            exit 1
+          fi
+
+      - name: Install Linux dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
@@ -38,23 +51,127 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: lts/*
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            vue-app/package-lock.json
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
-        with:
-          # macos-latest is arm64, so the x86_64 build needs its target installed too
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
         with:
           workspaces: './src-tauri -> target'
 
+      - name: Install Vue app dependencies
+        run: npm ci
+        working-directory: vue-app
+
+      - name: Lint frontend
+        run: npm run lint
+        working-directory: vue-app
+
+      - name: Test frontend
+        run: npm test
+        working-directory: vue-app
+
+      - name: Type-check and build frontend
+        run: npm run build
+        working-directory: vue-app
+
+      - name: Test backend
+        run: cargo test --locked
+        working-directory: src-tauri
+
+  release:
+    needs: verify
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            args: ''
+          - platform: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+            args: ''
+          - platform: windows-latest
+            target: x86_64-pc-windows-msvc
+            args: ''
+          - platform: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            args: ''
+          # macos-latest is arm64; the Intel build cross-compiles
+          - platform: macos-latest
+            target: aarch64-apple-darwin
+            args: '--target aarch64-apple-darwin'
+          - platform: macos-latest
+            target: x86_64-apple-darwin
+            args: '--target x86_64-apple-darwin'
+
+    runs-on: ${{ matrix.platform }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      # With the Apple secrets set, the app is signed and notarized. Without them it is
+      # ad-hoc signed, so macOS offers "Open Anyway" instead of calling the app "damaged".
+      - name: Configure macOS signing
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [[ -n "$APPLE_CERTIFICATE" ]]; then
+            echo "Signing with the Developer ID certificate."
+            for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+              echo "$name=${!name}" >> "$GITHUB_ENV"
+            done
+          else
+            echo "No Apple certificate secret: ad-hoc signing."
+            echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
+          fi
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            vue-app/package-lock.json
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+          key: ${{ matrix.target }}
+
       - name: Install root dependencies
-        run: npm install
+        run: npm ci
 
       - name: Install Vue app dependencies
-        run: cd vue-app && npm install
+        run: npm ci
+        working-directory: vue-app
 
       - name: Build and release
         uses: tauri-apps/tauri-action@v0
@@ -65,6 +182,26 @@ jobs:
           releaseName: 'FLIP v__VERSION__'
           releaseBody: 'See the assets below to download this version.'
           releaseDraft: false
-          prerelease: ${{ contains(github.ref_name, 'alpha') || contains(github.ref_name, 'beta') || contains(github.ref_name, 'rc') }}
+          prerelease: ${{ contains(github.ref_name, '-alpha') || contains(github.ref_name, '-beta') || contains(github.ref_name, '-rc') }}
           args: ${{ matrix.args }}
           projectPath: './src-tauri'
+
+  # tauri-action always uploads the macOS .app as a .app.tar.gz. That's only useful
+  # to Tauri's auto-updater, which FLIP doesn't use, so drop them and keep the .dmg.
+  cleanup:
+    needs: release
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - name: Remove updater-only assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' \
+            | grep -E '\.app\.tar\.gz(\.sig)?$' \
+            | while read -r asset; do
+                echo "Deleting $asset"
+                gh release delete-asset "$GITHUB_REF_NAME" "$asset" --repo "$GITHUB_REPOSITORY" --yes
+              done
