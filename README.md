@@ -91,6 +91,22 @@ Grab the latest pre-built installer for your OS from the most recent release —
 
 [![Latest Release](https://img.shields.io/github/v/release/miguelflor/FLIP?style=for-the-badge&logo=github&label=Latest%20Release)](https://github.com/miguelflor/FLIP/releases/latest)
 
+| OS | File to download |
+|---|---|
+| Windows (Intel/AMD) | `FLIP_<version>_x64-setup.exe` or `_x64_en-US.msi` |
+| Windows (ARM) | `FLIP_<version>_arm64-setup.exe` or `_arm64_en-US.msi` |
+| macOS (Apple Silicon) | `FLIP_<version>_aarch64.dmg` |
+| macOS (Intel) | `FLIP_<version>_x64.dmg` |
+| Linux (x86_64 / ARM64) | `.deb` (Debian/Ubuntu), `.rpm` (Fedora/openSUSE) or `.AppImage` (any distro) |
+
+#### First launch
+
+The installers aren't signed with a paid certificate yet, so your OS will warn you the first time:
+
+- **Windows:** SmartScreen shows "Windows protected your PC". Click **More info → Run anyway**.
+- **macOS:** macOS says FLIP can't be opened. Open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. If it instead says the app is *damaged*, run `xattr -cr /Applications/FLIP.app` in Terminal.
+- **Linux:** for the AppImage, make it executable first: `chmod +x FLIP_*.AppImage`.
+
 ### Build from Source
 
 #### Prerequisites
@@ -124,6 +140,15 @@ Grab the latest pre-built installer for your OS from the most recent release —
    ```
 
    Installers will be created in `src-tauri/target/release/bundle/`
+
+### Releasing
+
+1. Bump the version to the same value in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`.
+2. Tag and push: `git tag v0.4.0 && git push origin v0.4.0`. Tags with `-alpha`, `-beta` or `-rc` are published as prereleases. A prerelease tag (`v0.4.0-alpha`) may keep the plain version (`0.4.0`) in the files, because MSI installers can't take a non-numeric prerelease suffix.
+
+The [release workflow](.github/workflows/release.yml) checks the tag against the versions, runs lint and tests, then builds for Windows, macOS and Linux (x64 and ARM64) and publishes the release.
+
+To sign and notarize the macOS build, add these repository secrets (needs an Apple Developer account): `APPLE_CERTIFICATE` (base64 `.p12`), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD` (app-specific password) and `APPLE_TEAM_ID`. Without them the app is ad-hoc signed.
 
 ---
 
