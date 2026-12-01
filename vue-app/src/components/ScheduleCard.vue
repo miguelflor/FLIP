@@ -14,14 +14,22 @@
           </h3>
         </div>
         <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 whitespace-nowrap">
-          <span class="flex items-center gap-1.5">
-            <span class="w-2.5 h-2.5 rounded-sm bg-blue-400 inline-block" />{{ t('class.t') }}
-          </span>
-          <span class="flex items-center gap-1.5">
-            <span class="w-2.5 h-2.5 rounded-sm bg-emerald-400 inline-block" />{{ t('class.p') }}
-          </span>
-          <span class="flex items-center gap-1.5">
-            <span class="w-2.5 h-2.5 rounded-sm bg-violet-400 inline-block" />{{ t('class.tp') }}
+          <template v-if="showClasses">
+            <span class="flex items-center gap-1.5">
+              <span class="w-2.5 h-2.5 rounded-sm bg-blue-400 inline-block" />{{ t('class.t') }}
+            </span>
+            <span class="flex items-center gap-1.5">
+              <span class="w-2.5 h-2.5 rounded-sm bg-emerald-400 inline-block" />{{ t('class.p') }}
+            </span>
+            <span class="flex items-center gap-1.5">
+              <span class="w-2.5 h-2.5 rounded-sm bg-violet-400 inline-block" />{{ t('class.tp') }}
+            </span>
+          </template>
+          <span
+            v-if="showTests && testsAvailable"
+            class="flex items-center gap-1.5"
+          >
+            <span class="w-2.5 h-2.5 rounded-sm bg-amber-400 inline-block" />{{ t('schedule.tests') }}
           </span>
         </div>
       </div>
@@ -53,6 +61,72 @@
           <ImageDown class="w-3.5 h-3.5" />
           <span class="hidden xl:inline">PNG</span>
         </button>
+      </div>
+    </div>
+
+    <!-- Week navigation and test toggle -->
+    <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-2 border-b border-slate-100 text-xs">
+      <div class="flex items-center gap-1">
+        <button
+          type="button"
+          :title="t('schedule.previousWeek')"
+          class="p-1.5 bg-white border border-slate-200 text-slate-600 rounded-md hover:shadow-sm transition-all hover:bg-slate-50"
+          @click="previousWeek"
+        >
+          <ChevronLeft class="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          :disabled="weekOffset === 0"
+          :title="t('schedule.thisWeek')"
+          class="px-2 py-1.5 bg-white border border-slate-200 text-slate-600 rounded-md hover:shadow-sm transition-all hover:bg-slate-50 font-medium disabled:opacity-50"
+          @click="thisWeek"
+        >
+          {{ t('schedule.thisWeek') }}
+        </button>
+        <button
+          type="button"
+          :title="t('schedule.nextWeek')"
+          class="p-1.5 bg-white border border-slate-200 text-slate-600 rounded-md hover:shadow-sm transition-all hover:bg-slate-50"
+          @click="nextWeek"
+        >
+          <ChevronRight class="w-4 h-4" />
+        </button>
+        <span
+          data-testid="week-label"
+          class="ml-1 font-medium text-slate-600 whitespace-nowrap"
+        >
+          {{ weekLabel }}
+        </span>
+      </div>
+      <div class="flex items-center gap-3">
+        <label
+          class="flex items-center gap-1.5 select-none font-medium cursor-pointer text-slate-600"
+        >
+          <input
+            v-model="showClasses"
+            data-testid="show-classes"
+            type="checkbox"
+            class="w-3.5 h-3.5 rounded border-slate-300 accent-brand-500"
+          >
+          {{ t('schedule.classes') }}
+        </label>
+        <label
+          :title="testsAvailable ? t('schedule.tests') : t('schedule.testsUnavailable')"
+          :class="[
+            'flex items-center gap-1.5 select-none font-medium',
+            testsAvailable ? 'cursor-pointer text-slate-600' : 'cursor-not-allowed opacity-50',
+          ]"
+        >
+          <input
+            v-model="showTests"
+            data-testid="show-tests"
+            type="checkbox"
+            :disabled="!testsAvailable"
+            class="w-3.5 h-3.5 rounded border-slate-300 accent-brand-500"
+          >
+          {{ t('schedule.tests') }}
+        </label>
       </div>
     </div>
 
@@ -114,17 +188,20 @@
           <!-- Day header -->
           <div
             :class="[
-              'h-12 flex items-center justify-center border-b border-slate-100 text-sm font-semibold gap-1.5',
+              'h-12 flex flex-col items-center justify-center border-b border-slate-100 text-sm font-semibold leading-tight gap-0.5',
               isToday(day.key)
                 ? 'text-brand-700 bg-brand-50/60 in-[.exporting]:text-slate-500 in-[.exporting]:bg-white'
                 : 'text-slate-500 bg-white',
             ]"
           >
-            {{ day.label }}
-            <span
-              v-if="isToday(day.key)"
-              class="w-1.5 h-1.5 rounded-full bg-brand-500 inline-block in-[.exporting]:hidden"
-            />
+            <span class="flex items-center gap-1.5">
+              {{ day.label }}
+              <span
+                v-if="isToday(day.key)"
+                class="w-1.5 h-1.5 rounded-full bg-brand-500 inline-block in-[.exporting]:hidden"
+              />
+            </span>
+            <span class="text-[10px] font-normal text-slate-400">{{ dayDate(day.key) }}</span>
           </div>
 
           <!-- Events area -->
@@ -149,37 +226,51 @@
 
             <!-- Events -->
             <div
-              v-for="item in getScheduleForDay(day.key)"
-              :key="`${item.class}-${item.class_type}${item.class_number}-${formatTime(item.time_start)}`"
+              v-for="event in getEventsForDay(day.key)"
+              :key="eventKey(event)"
               :class="[
                 'absolute rounded-md overflow-hidden transition-all hover:z-10 focus-within:z-10 hover:shadow-lg hover:brightness-95 group',
-                getTypeStyle(item.class_type),
+                eventStyle(event),
               ]"
               :style="{
-                top: toTop(item.time_start) + 2 + 'px',
+                top: toTop(event.time_start) + 2 + 'px',
                 height:
-                  Math.max(toHeight(item.time_start, item.time_end) - 4, 24) +
+                  Math.max(toHeight(event.time_start, event.time_end) - 4, 24) +
                   'px',
-                ...horizontalPlacement(item),
+                ...horizontalPlacement(event),
               }"
-              :title="`${item.class} · ${item.class_type}.${item.class_number}\n${formatTime(item.time_start)} – ${formatTime(item.time_end)}\n${item.location}`"
+              :title="eventTitle(event)"
             >
               <div class="flex flex-col h-full px-2 py-1.5 overflow-hidden">
-                <span class="text-[11px] font-bold leading-tight truncate">{{
-                  item.class
-                }}</span>
-                <span class="text-[10px] opacity-80 leading-tight truncate">{{ item.class_type }}.{{ item.class_number }}</span>
-                <span
-                  class="mt-auto text-[10px] opacity-80 leading-tight truncate flex items-center gap-0.5"
-                >
-                  <MapPin class="w-2.5 h-2.5 shrink-0" />{{ item.location }}
-                </span>
+                <template v-if="event.kind === 'test'">
+                  <span class="text-[11px] font-bold leading-tight truncate">{{ event.test.unit }}</span>
+                  <span class="text-[10px] opacity-80 leading-tight truncate">{{ event.test.name }}</span>
+                  <span
+                    v-if="event.test.rooms.length"
+                    class="mt-auto text-[10px] opacity-80 leading-tight truncate flex items-center gap-0.5"
+                    :title="event.test.rooms.join('\n')"
+                  >
+                    <MapPin class="w-2.5 h-2.5 shrink-0" />{{ event.test.rooms.join(', ') }}
+                  </span>
+                </template>
+                <template v-else>
+                  <span class="text-[11px] font-bold leading-tight truncate">{{
+                    event.class
+                  }}</span>
+                  <span class="text-[10px] opacity-80 leading-tight truncate">{{ event.class_type }}.{{ event.class_number }}</span>
+                  <span
+                    class="mt-auto text-[10px] opacity-80 leading-tight truncate flex items-center gap-0.5"
+                  >
+                    <MapPin class="w-2.5 h-2.5 shrink-0" />{{ event.location }}
+                  </span>
+                </template>
               </div>
               <!-- Export button on hover -->
               <button
+                v-if="event.kind === 'class'"
                 class="absolute top-1 right-1 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity p-0.5 rounded bg-white/60 hover:bg-white/90"
                 :title="t('schedule.exportGoogle')"
-                @click.stop="exportToGoogleCalendar(item)"
+                @click.stop="exportToGoogleCalendar(event)"
               >
                 <img
                   src="/google-logo.svg"
@@ -196,22 +287,23 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, toRef } from "vue";
-import { Calendar, CalendarArrowDown, ImageDown, MapPin, RefreshCw } from "lucide-vue-next";
+import { computed, onMounted, onUnmounted, ref, toRef, watch } from "vue";
+import { Calendar, CalendarArrowDown, ChevronLeft, ChevronRight, ImageDown, MapPin, RefreshCw } from "lucide-vue-next";
 import { toBlob } from "html-to-image";
 import ClipLinkText from "./ClipLinkText.vue";
 import { useClipQuery } from "../composables/useClipQuery";
 import { useToast } from "../composables/useToast";
 import { isCancelled, saveDownload, savedMessage } from "../lib/downloads";
-import { extractYearForRequest, type Period } from "../lib/academic";
+import { extractYearForRequest, isCurrentPeriod, type Period } from "../lib/academic";
 import { localStamp, scheduleToIcs, utcStamp } from "../lib/ics";
-import { t, translateError } from "../lib/i18n";
+import { locale, t, translateError } from "../lib/i18n";
 import {
   classTypeLabel,
   classSeries,
-  isoDay,
   layoutDay,
   scheduleDays,
+  weekDates,
+  weekStart,
   WEEKDAY_INDEX,
   type Placement,
   type ClassType,
@@ -219,6 +311,8 @@ import {
   type ScheduleItem,
   type Weekday,
 } from "../lib/schedule";
+import { testsInWeek, type Test, type TestEvent } from "../lib/tests";
+import { storage } from "../lib/storage";
 
 const props = defineProps<{
   studentId: string | null;
@@ -229,14 +323,8 @@ const props = defineProps<{
 const HOUR_PX = 52;
 const EXPORT_WIDTH = 960;
 
-const weekdayFromDate = (date: Date): Weekday | null => {
-  const iso = isoDay(date);
-  return (
-    (Object.keys(WEEKDAY_INDEX) as Weekday[]).find(
-      (day) => WEEKDAY_INDEX[day] === iso,
-    ) ?? null
-  );
-};
+type ClassEvent = ScheduleItem & { kind: "class" };
+type GridEvent = ClassEvent | TestEvent;
 
 const {
   data: scheduleData,
@@ -252,18 +340,78 @@ const {
 
 const schedule = computed(() => scheduleData.value ?? []);
 
-const weekDays = computed(() => scheduleDays(schedule.value));
+const now = ref(new Date());
+
+const showTests = ref(storage.get("showScheduleTests") !== "false");
+watch(showTests, (shown) => storage.set("showScheduleTests", shown ? null : "false"));
+
+// Lets the student keep only the tests on screen, e.g. to find exam weeks quickly.
+const showClasses = ref(storage.get("showScheduleClasses") !== "false");
+watch(showClasses, (shown) => storage.set("showScheduleClasses", shown ? null : "false"));
+
+// CLIP only lists the current semester's tests, so there is nothing to place otherwise.
+const testsYear = computed(() =>
+  isCurrentPeriod(props.year, props.period, now.value) ? props.year : null,
+);
+const testsAvailable = computed(() => testsYear.value !== null);
+
+const { data: testsData } = useClipQuery<Test[]>(
+  "get_tests",
+  toRef(props, "studentId"),
+  testsYear,
+  { params: computed(() => ({ period: props.period })) },
+);
+
+const tests = computed(() => testsData.value ?? []);
+
+const weekOffset = ref(0);
+const weekStartDate = computed(() => weekStart(now.value, weekOffset.value));
+
+const dateFor = (day: Weekday) => {
+  const date = new Date(weekStartDate.value);
+  date.setDate(date.getDate() + WEEKDAY_INDEX[day] - 1);
+  return date;
+};
+
+const fmtDate = (date: Date, opts: Intl.DateTimeFormatOptions) =>
+  date.toLocaleDateString(locale.value, opts).replace(".", "");
+
+const dayDate = (day: Weekday) => fmtDate(dateFor(day), { day: "2-digit", month: "short" });
+
+const weekLabel = computed(() => {
+  const days = weekDates(weekStartDate.value);
+  const opts: Intl.DateTimeFormatOptions = { day: "2-digit", month: "short" };
+  return `${fmtDate(days[0], opts)} – ${fmtDate(days[6], opts)}`;
+});
+
+const previousWeek = () => weekOffset.value--;
+const nextWeek = () => weekOffset.value++;
+const thisWeek = () => (weekOffset.value = 0);
+
+const testEvents = computed<TestEvent[]>(() =>
+  showTests.value && testsAvailable.value
+    ? testsInWeek(tests.value, weekStartDate.value)
+    : [],
+);
+
+const classEvents = computed<GridEvent[]>(() =>
+  showClasses.value ? schedule.value.map((item) => ({ ...item, kind: "class" })) : [],
+);
+
+const gridEvents = computed<GridEvent[]>(() => [...classEvents.value, ...testEvents.value]);
+
+const weekDays = computed(() => scheduleDays(gridEvents.value));
 
 const minHour = computed(() => {
-  if (!schedule.value.length) return 8;
-  return Math.max(7, Math.min(...schedule.value.map((i) => i.time_start.hour)));
+  if (!gridEvents.value.length) return 8;
+  return Math.max(7, Math.min(...gridEvents.value.map((i) => i.time_start.hour)));
 });
 
 const maxHour = computed(() => {
-  if (!schedule.value.length) return 20;
+  if (!gridEvents.value.length) return 20;
   return Math.min(
     24,
-    Math.max(...schedule.value.map((i) => i.time_end.hour)) + 1,
+    Math.max(...gridEvents.value.map((i) => i.time_end.hour)) + 1,
   );
 });
 
@@ -286,28 +434,28 @@ const formatTime = (hm: HourMinute) =>
 
 // Grouped and laid out once per schedule change rather than for each day column on
 // every render.
-const scheduleByDay = computed(() => {
-  const byDay = new Map<Weekday, ScheduleItem[]>();
+const eventsByDay = computed(() => {
+  const byDay = new Map<Weekday, GridEvent[]>();
   for (const day of weekDays.value) byDay.set(day.key, []);
-  for (const item of schedule.value) {
-    byDay.get(item.weekday)?.push(item);
+  for (const event of gridEvents.value) {
+    byDay.get(event.weekday)?.push(event);
   }
   return byDay;
 });
 
-const getScheduleForDay = (day: Weekday) => scheduleByDay.value.get(day) ?? [];
+const getEventsForDay = (day: Weekday) => eventsByDay.value.get(day) ?? [];
 
 const placements = computed(() => {
-  const all = new Map<ScheduleItem, Placement>();
-  for (const items of scheduleByDay.value.values()) {
+  const all = new Map<GridEvent, Placement>();
+  for (const items of eventsByDay.value.values()) {
     for (const [item, placement] of layoutDay(items)) all.set(item, placement);
   }
   return all;
 });
 
-/** Left edge and width within the day column, sharing it with any clashing class. */
-const horizontalPlacement = (item: ScheduleItem) => {
-  const { col, cols } = placements.value.get(item) ?? { col: 0, cols: 1 };
+/** Left edge and width within the day column, sharing it with any clashing item. */
+const horizontalPlacement = (event: GridEvent) => {
+  const { col, cols } = placements.value.get(event) ?? { col: 0, cols: 1 };
   return {
     left: `calc(${(col * 100) / cols}% + 4px)`,
     width: `calc(${100 / cols}% - 8px)`,
@@ -327,28 +475,46 @@ const getTypeStyle = (type: ClassType) => {
   }
 };
 
+const eventStyle = (event: GridEvent) =>
+  event.kind === "test"
+    ? "bg-amber-100 border-l-[3px] border-amber-400 text-amber-900"
+    : getTypeStyle(event.class_type);
+
+const eventKey = (event: GridEvent) =>
+  event.kind === "test"
+    ? `test-${event.test.unit}-${event.test.name}-${event.test.date}`
+    : `${event.class}-${event.class_type}${event.class_number}-${formatTime(event.time_start)}`;
+
+const eventTitle = (event: GridEvent) => {
+  if (event.kind === "test") {
+    const rooms = event.test.rooms.join(", ");
+    return `${event.test.unit} · ${event.test.name}\n${formatTime(event.time_start)} – ${formatTime(event.time_end)}\n${rooms}`;
+  }
+  return `${event.class} · ${event.class_type}.${event.class_number}\n${formatTime(event.time_start)} – ${formatTime(event.time_end)}\n${event.location}`;
+};
+
 /**
- * Today's column key. Held in a ref rather than derived per render: a computed
- * reading `new Date()` would cache the first value forever, and this is a desktop
- * app that stays open across midnight, so the highlight is refreshed on a timer.
+ * Today's date. Held in a ref rather than derived per render: a computed reading
+ * `new Date()` would cache the first value forever, and this is a desktop app that
+ * stays open across midnight, so the highlight is refreshed on a timer.
  */
-const todayKey = ref(weekdayFromDate(new Date()));
 let midnightTimer: number | undefined;
 
 const scheduleMidnightRefresh = () => {
-  const now = new Date();
-  const midnight = new Date(now);
+  const current = new Date();
+  const midnight = new Date(current);
   midnight.setHours(24, 0, 0, 0);
   midnightTimer = window.setTimeout(() => {
-    todayKey.value = weekdayFromDate(new Date());
+    now.value = new Date();
     scheduleMidnightRefresh();
-  }, midnight.getTime() - now.getTime());
+  }, midnight.getTime() - current.getTime());
 };
 
 onMounted(scheduleMidnightRefresh);
 onUnmounted(() => clearTimeout(midnightTimer));
 
-const isToday = (day: Weekday) => todayKey.value === day;
+const isToday = (day: Weekday) =>
+  dateFor(day).toLocaleDateString("sv") === now.value.toLocaleDateString("sv");
 
 /** The schedule's lective year and period, once both are known. */
 const series = computed(() =>

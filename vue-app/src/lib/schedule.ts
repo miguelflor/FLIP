@@ -9,11 +9,15 @@ export interface HourMinute {
   min: number;
 }
 
-/** A weekly class, as get_schedule returns it. */
-export interface ScheduleItem {
+/** Something placed in a weekday column at a start and end time. */
+export interface DayItem {
   weekday: Weekday;
   time_start: HourMinute;
   time_end: HourMinute;
+}
+
+/** A weekly class, as get_schedule returns it. */
+export interface ScheduleItem extends DayItem {
   class: string;
   class_number: number;
   location: string;
@@ -37,6 +41,32 @@ export const WEEKDAY_INDEX: Record<Weekday, number> = {
 /** `Date#getDay` uses Sun=0, so it is remapped onto the ISO numbering above. */
 export const isoDay = (date: Date) => (date.getDay() === 0 ? 7 : date.getDay());
 
+/** The weekday name for a date. */
+export const weekdayFromDate = (date: Date): Weekday =>
+  (Object.keys(WEEKDAY_INDEX) as Weekday[])[isoDay(date) - 1];
+
+/** The Monday of `date`'s week, at local midnight. */
+export const startOfWeek = (date: Date): Date => {
+  const monday = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  monday.setDate(monday.getDate() - (isoDay(monday) - 1));
+  return monday;
+};
+
+/** The Monday of the week `offset` weeks from `date`'s week, at local midnight. */
+export const weekStart = (date: Date, offset = 0): Date => {
+  const monday = startOfWeek(date);
+  monday.setDate(monday.getDate() + offset * 7);
+  return monday;
+};
+
+/** The seven days from `monday` (inclusive), at local midnight. */
+export const weekDates = (monday: Date): Date[] =>
+  Array.from({ length: 7 }, (_, days) => {
+    const date = new Date(monday);
+    date.setDate(date.getDate() + days);
+    return date;
+  });
+
 /**
  * When a class's weekly series starts and ends: from its first day on or after `today` in the
  * period (or the period's start, for a period not under way), until the end of the period's
@@ -59,22 +89,22 @@ export const classSeries = (
 
 const minutes = (hm: HourMinute) => hm.hour * 60 + hm.min;
 
-/** Where a class sits within its day column: column `col` of `cols` side-by-side columns. */
+/** Where an item sits within its day column: column `col` of `cols` side-by-side columns. */
 export interface Placement {
   col: number;
   cols: number;
 }
 
 /**
- * Side-by-side placement for one day's classes, so classes at overlapping times (e.g. a
- * clash between two units) both show instead of one covering the other. Classes that
- * overlap, directly or through others, share a group; each takes the first free column, and
- * the group is split into as many columns as it needs.
+ * Side-by-side placement for one day's items, so items at overlapping times (e.g. a
+ * clash between two units, or a test during a class) both show instead of one covering
+ * the other. Items that overlap, directly or through others, share a group; each takes
+ * the first free column, and the group is split into as many columns as it needs.
  */
-export function layoutDay(items: ScheduleItem[]): Map<ScheduleItem, Placement> {
-  const placements = new Map<ScheduleItem, Placement>();
+export function layoutDay<T extends DayItem>(items: T[]): Map<T, Placement> {
+  const placements = new Map<T, Placement>();
   const sorted = [...items].sort((a, b) => minutes(a.time_start) - minutes(b.time_start));
-  let group: ScheduleItem[] = [];
+  let group: T[] = [];
   let columnEnds: number[] = [];
   let groupEnd = -1;
 
@@ -102,8 +132,8 @@ export function layoutDay(items: ScheduleItem[]): Map<ScheduleItem, Placement> {
 }
 
 
-/** The days the grid shows: Monday to Friday, plus a weekend day when it has classes. */
-export const scheduleDays = (items: ScheduleItem[]): { key: Weekday; label: string }[] =>
+/** The days the grid shows: Monday to Friday, plus a weekend day when it has items. */
+export const scheduleDays = (items: Pick<DayItem, 'weekday'>[]): { key: Weekday; label: string }[] =>
   (Object.keys(WEEKDAY_INDEX) as Weekday[])
     .filter((day) => WEEKDAY_INDEX[day] <= 5 || items.some((i) => i.weekday === day))
     .map((key) => ({ key, label: t(`weekday.${key}`) }));

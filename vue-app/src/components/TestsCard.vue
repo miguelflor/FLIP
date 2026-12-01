@@ -85,21 +85,13 @@ import { ClipboardList, MapPin, RefreshCw } from 'lucide-vue-next';
 import ClipLinkText from './ClipLinkText.vue';
 import { useClipQuery } from '../composables/useClipQuery';
 import { locale, t } from '../lib/i18n';
+import type { Test } from '../lib/tests';
 
 const props = defineProps<{
   studentId: string | null;
   year: string | null;
   period: string | null;
 }>();
-
-interface Test {
-  unit: string;
-  name: string;
-  date: string; // YYYY-MM-DD
-  time: string; // HH:MM
-  rooms: string[];
-  enrolled: boolean;
-}
 
 const { data: tests, loading, error, refresh } = useClipQuery<Test[]>(
   'get_tests',

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { layoutDay, scheduleDays, type ScheduleItem } from './schedule';
+import { layoutDay, scheduleDays, weekDates, weekStart, weekdayFromDate, type ScheduleItem } from './schedule';
 
 const at = (start: string, end: string, weekday: ScheduleItem['weekday'] = 'Monday'): ScheduleItem => {
   const hm = (t: string) => ({ hour: Number(t.slice(0, 2)), min: Number(t.slice(3)) });
@@ -61,5 +61,38 @@ describe('scheduleDays', () => {
     ]);
     expect(scheduleDays([at('09:00', '10:00', 'Saturday')]).map((d) => d.key)).toContain('Saturday');
     expect(scheduleDays([at('09:00', '10:00', 'Saturday')]).map((d) => d.key)).not.toContain('Sunday');
+  });
+});
+
+describe('weeks', () => {
+  const iso = (date: Date) => date.toLocaleDateString('sv');
+
+  it('starts weeks on Monday, at local midnight', () => {
+    // Wednesday 4 Mar 2026
+    const monday = weekStart(new Date(2026, 2, 4, 15, 30));
+    expect(iso(monday)).toBe('2026-03-02');
+    expect(monday.getHours()).toBe(0);
+  });
+
+  it('keeps Sunday in the week that began six days before', () => {
+    expect(iso(weekStart(new Date(2026, 2, 8, 23)))).toBe('2026-03-02');
+  });
+
+  it('moves whole weeks at a time', () => {
+    const today = new Date(2026, 2, 4);
+    expect(iso(weekStart(today, 1))).toBe('2026-03-09');
+    expect(iso(weekStart(today, -1))).toBe('2026-02-23');
+  });
+
+  it('lists the seven days from Monday', () => {
+    expect(weekDates(new Date(2026, 2, 2)).map(iso)).toEqual([
+      '2026-03-02', '2026-03-03', '2026-03-04', '2026-03-05',
+      '2026-03-06', '2026-03-07', '2026-03-08',
+    ]);
+  });
+
+  it('names the weekday of a date', () => {
+    expect(weekdayFromDate(new Date(2026, 2, 2))).toBe('Monday');
+    expect(weekdayFromDate(new Date(2026, 2, 8))).toBe('Sunday');
   });
 });

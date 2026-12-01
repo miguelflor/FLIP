@@ -11,6 +11,8 @@ const KEYS = {
   selectedAlunoId: 'selected_aluno_id',
   selectedYear: 'selected_year',
   selectedPeriod: 'selected_period',
+  showScheduleTests: 'show_schedule_tests',
+  showScheduleClasses: 'show_schedule_classes',
   theme: 'theme',
   language: 'language',
   preloadFiles: 'preload_files',

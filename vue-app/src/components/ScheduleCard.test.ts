@@ -3,7 +3,10 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { invoke } from '@tauri-apps/api/core';
 import ScheduleCard from './ScheduleCard.vue';
 import { useStudent } from '../composables/useStudent';
-import type { ScheduleItem } from '../lib/schedule';
+import { currentLectiveYear, currentPeriod } from '../lib/academic';
+import { weekStart, type ScheduleItem } from '../lib/schedule';
+import { storage } from '../lib/storage';
+import type { Test } from '../lib/tests';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 
@@ -18,18 +21,48 @@ const item = (over: Partial<ScheduleItem> = {}): ScheduleItem => ({
   ...over,
 });
 
-const mountWith = async (schedule: ScheduleItem[]) => {
+const test = (over: Partial<Test> = {}): Test => ({
+  unit: 'Análise',
+  name: 'Exame',
+  date: weekStart(new Date()).toLocaleDateString('sv'),
+  time: '10:00',
+  rooms: ['Ed 2: 127'],
+  enrolled: true,
+  ...over,
+});
+
+/** Props matching the period CLIP considers current, where tests are available. */
+const currentPeriodProps = () => {
+  const endYear = currentLectiveYear();
+  return {
+    studentId: '123',
+    year: `${Number(endYear) - 1}/${endYear.slice(2)}`,
+    period: currentPeriod(),
+  };
+};
+
+const mountWith = async (
+  schedule: ScheduleItem[],
+  tests: Test[] = [],
+  props = { studentId: '123', year: '2025/26', period: 's2' },
+) => {
   vi.mocked(invoke).mockImplementation(async (cmd, args) => {
     if (cmd === 'get_schedule') return schedule;
+    if (cmd === 'get_tests') return tests;
     if (cmd === 'save_download') return `/home/ana/Downloads/${(args as { name: string }).name}`;
   });
   const wrapper = mount(ScheduleCard, {
-    props: { studentId: '123', year: '2025/26', period: 's2' },
+    props,
     attachTo: document.body,
   });
   await flushPromises();
   return wrapper;
 };
+
+beforeEach(() => {
+  storage.remove('showScheduleTests');
+  storage.remove('showScheduleClasses');
+});
 
 describe('ScheduleCard calendar export', () => {
   beforeEach(() => {
@@ -104,6 +137,72 @@ describe('ScheduleCard grid', () => {
     const [event] = events(wrapper);
     expect(event.classes()).not.toContain('cursor-pointer');
     expect(event.get('button').classes()).toContain('focus-visible:opacity-100');
+    wrapper.unmount();
+  });
+});
+
+describe('ScheduleCard tests and weeks', () => {
+  beforeEach(() => {
+    vi.mocked(invoke).mockReset();
+    useStudent().startSession('session-1', { 'Ana Silva': '123' });
+  });
+
+  it('shows the week’s tests and exams, and hides them with the toggle', async () => {
+    const wrapper = await mountWith([item()], [test()], currentPeriodProps());
+    expect(wrapper.text()).toContain('Análise');
+
+    await wrapper.get('[data-testid="show-tests"]').setValue(false);
+    expect(wrapper.text()).not.toContain('Análise');
+    wrapper.unmount();
+  });
+
+  it('hides the classes with their own toggle, leaving only the tests', async () => {
+    const wrapper = await mountWith([item()], [test()], currentPeriodProps());
+
+    await wrapper.get('[data-testid="show-classes"]').setValue(false);
+
+    expect(wrapper.text()).not.toContain('Redes');
+    expect(wrapper.text()).not.toContain('Teórica');
+    expect(wrapper.text()).toContain('Análise');
+    wrapper.unmount();
+  });
+
+  it('keeps the classes hidden across a remount', async () => {
+    let wrapper = await mountWith([item()], [test()], currentPeriodProps());
+    await wrapper.get('[data-testid="show-classes"]').setValue(false);
+    wrapper.unmount();
+
+    wrapper = await mountWith([item()], [test()], currentPeriodProps());
+    expect(wrapper.text()).not.toContain('Redes');
+    wrapper.unmount();
+  });
+
+  it('lays a test beside an overlapping class', async () => {
+    const wrapper = await mountWith(
+      [item({ time_start: { hour: 10, min: 0 }, time_end: { hour: 12, min: 0 } })],
+      [test()],
+      currentPeriodProps(),
+    );
+    const [clash] = wrapper.findAll('[title^="Redes"]');
+    const [exam] = wrapper.findAll('[title^="Análise"]');
+    expect((clash.element as HTMLElement).style.width).toBe('calc(50% - 8px)');
+    expect((exam.element as HTMLElement).style.width).toBe('calc(50% - 8px)');
+    wrapper.unmount();
+  });
+
+  it('moves to the next week and back to this one, keeping the classes', async () => {
+    const wrapper = await mountWith([item()], [test()], currentPeriodProps());
+    const label = () => wrapper.get('[data-testid="week-label"]').text();
+    const initial = label();
+
+    await wrapper.get('button[title="Semana seguinte"]').trigger('click');
+    expect(label()).not.toBe(initial);
+    expect(wrapper.text()).not.toContain('Análise');
+    expect(wrapper.text()).toContain('Redes');
+
+    await wrapper.get('button[title="Esta semana"]').trigger('click');
+    expect(label()).toBe(initial);
+    expect(wrapper.text()).toContain('Análise');
     wrapper.unmount();
   });
 });

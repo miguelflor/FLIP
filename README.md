@@ -30,6 +30,7 @@
 
 ### **Weekly Schedule**
 - Clean, color-coded weekly schedule view
+- Show or hide the current semester's tests and exams on the schedule, hide the classes to see only the tests, and move between weeks
 - Export the whole schedule as one calendar file (.ics) for Google Calendar, Outlook or Apple Calendar
 - Export individual classes to Google Calendar
 - Classes become weekly events that end with the semester
