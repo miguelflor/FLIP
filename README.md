@@ -144,9 +144,11 @@ The installers aren't signed with a paid certificate yet, so your OS will warn y
 ### Releasing
 
 1. Bump the version to the same value in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`.
-2. Tag and push: `git tag v0.4.0 && git push origin v0.4.0`. Tags with `-alpha`, `-beta` or `-rc` are published as prereleases. A prerelease tag (`v0.4.0-alpha`) may keep the plain version (`0.4.0`) in the files, because MSI installers can't take a non-numeric prerelease suffix.
+2. Tag and push: `git tag v0.4.0 && git push origin v0.4.0`. Tags with `-alpha`, `-beta` or `-rc` are published as prereleases. A prerelease tag (`v0.4.0-alpha`) keeps the plain version (`0.4.0`) in the files, because MSI installers only accept a numeric suffix (`0.4.0-1`).
 
 The [release workflow](.github/workflows/release.yml) checks the tag against the versions, runs lint and tests, then builds for Windows, macOS and Linux (x64 and ARM64) and publishes the release.
+
+To try the builds without releasing anything, run the workflow by hand (**Actions → Build and Release → Run workflow**) with *Publish* unticked. The installers are attached to the run instead.
 
 To sign and notarize the macOS build, add these repository secrets (needs an Apple Developer account): `APPLE_CERTIFICATE` (base64 `.p12`), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD` (app-specific password) and `APPLE_TEAM_ID`. Without them the app is ad-hoc signed.
 
