@@ -4,11 +4,20 @@ on:
   push:
     tags:
       - 'v*'
-  # For re-running a release by hand: pick the version tag (not a branch) in "Use workflow from".
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish a GitHub release (only from a v* tag). Unticked, it only builds and attaches the installers to the run.'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+
+# Never let two runs publish the same tag at once.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   verify:
@@ -17,26 +26,42 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check the tag matches the app version
+      - name: Check the versions (and the tag, when publishing)
         shell: bash
+        env:
+          PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
         run: |
-          if [[ "$GITHUB_REF_TYPE" != "tag" || "$GITHUB_REF_NAME" != v* ]]; then
-            echo "::error::Run this workflow from a version tag (v*), not from '$GITHUB_REF_NAME'."
-            exit 1
-          fi
-          tag="${GITHUB_REF_NAME#v}"
-
           conf=$(node -p "require('./src-tauri/tauri.conf.json').version")
           cargo=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -n1)
           pkg=$(node -p "require('./package.json').version")
-          echo "tag=$tag tauri.conf.json=$conf Cargo.toml=$cargo package.json=$pkg"
+          echo "tauri.conf.json=$conf Cargo.toml=$cargo package.json=$pkg"
 
           if [[ "$conf" != "$cargo" || "$conf" != "$pkg" ]]; then
             echo "::error::tauri.conf.json ($conf), Cargo.toml ($cargo) and package.json ($pkg) disagree on the version."
             exit 1
           fi
-          # A prerelease tag (v0.4.0-alpha) may sit on the plain version (0.4.0),
-          # since MSI can't take a non-numeric prerelease suffix.
+          # The Tauri bundler rejects an MSI version whose build (+) or prerelease (-) part
+          # isn't a number up to 65535, and it checks the build part first.
+          core="${conf%%+*}"
+          for part in "$( [[ "$conf" == *+* ]] && echo "${conf#*+}" )" "$( [[ "$core" == *-* ]] && echo "${core#*-}" )"; do
+            [[ -z "$part" ]] && continue
+            if ! [[ "$part" =~ ^[0-9]+$ ]] || (( 10#$part > 65535 )); then
+              echo "::error::Version $conf can't be built as an MSI: the part after '-' or '+' must be a number up to 65535 (e.g. 0.4.0-1)."
+              exit 1
+            fi
+            break
+          done
+
+          if [[ "$PUBLISH" != "true" ]]; then
+            echo "Build-only run: not checking the tag."
+            exit 0
+          fi
+          if [[ "$GITHUB_REF_TYPE" != "tag" || "$GITHUB_REF_NAME" != v* ]]; then
+            echo "::error::Publishing needs a version tag (v*), not '$GITHUB_REF_NAME'."
+            exit 1
+          fi
+          tag="${GITHUB_REF_NAME#v}"
+          # A prerelease tag (v0.4.0-alpha) may sit on the plain version (0.4.0).
           if [[ "$tag" != "$conf" && "${tag%%-*}" != "$conf" ]]; then
             echo "::error::Tag v$tag doesn't match the app version $conf. Bump the version before tagging."
             exit 1
@@ -85,6 +110,7 @@ jobs:
         working-directory: src-tauri
 
   release:
+    name: Build (${{ matrix.target }})
     needs: verify
     permissions:
       contents: write
@@ -124,7 +150,9 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
 
       # With the Apple secrets set, the app is signed and notarized. Without them it is
-      # ad-hoc signed, so macOS offers "Open Anyway" instead of calling the app "damaged".
+      # ad-hoc signed (APPLE_SIGNING_IDENTITY "-"), so macOS offers "Open Anyway"
+      # instead of calling the app "damaged". The bundler treats a set-but-empty
+      # APPLE_CERTIFICATE as a certificate, so the variables are only exported when present.
       - name: Configure macOS signing
         if: runner.os == 'macOS'
         shell: bash
@@ -139,7 +167,10 @@ jobs:
           if [[ -n "$APPLE_CERTIFICATE" ]]; then
             echo "Signing with the Developer ID certificate."
             for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
-              echo "$name=${!name}" >> "$GITHUB_ENV"
+              if [[ -n "${!name}" ]]; then
+                # Multiline-safe form, in case the base64 certificate is wrapped
+                { echo "$name<<APPLE_EOF"; echo "${!name}"; echo "APPLE_EOF"; } >> "$GITHUB_ENV"
+              fi
             done
           else
             echo "No Apple certificate secret: ad-hoc signing."
@@ -160,6 +191,8 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
+      # rust-cache keys on job, OS and CPU but not the Rust target, so the two
+      # macOS builds would otherwise share (and overwrite) one cache.
       - name: Rust cache
         uses: swatinem/rust-cache@v2
         with:
@@ -173,12 +206,13 @@ jobs:
         run: npm ci
         working-directory: vue-app
 
-      - name: Build and release
+      # Without tagName, tauri-action only builds and creates no release.
+      - name: Build (and release when publishing)
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: ${{ github.ref_name }}
+          tagName: ${{ (github.event_name == 'push' || inputs.publish) && github.ref_name || '' }}
           releaseName: 'FLIP v__VERSION__'
           releaseBody: 'See the assets below to download this version.'
           releaseDraft: false
@@ -186,22 +220,38 @@ jobs:
           args: ${{ matrix.args }}
           projectPath: './src-tauri'
 
-  # tauri-action always uploads the macOS .app as a .app.tar.gz. That's only useful
-  # to Tauri's auto-updater, which FLIP doesn't use, so drop them and keep the .dmg.
+      - name: Attach installers to the run
+        if: ${{ !(github.event_name == 'push' || inputs.publish) }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: FLIP-${{ matrix.target }}
+          if-no-files-found: error
+          path: |
+            src-tauri/target/**/release/bundle/dmg/*.dmg
+            src-tauri/target/**/release/bundle/msi/*.msi
+            src-tauri/target/**/release/bundle/nsis/*.exe
+            src-tauri/target/**/release/bundle/deb/*.deb
+            src-tauri/target/**/release/bundle/rpm/*.rpm
+            src-tauri/target/**/release/bundle/appimage/*.AppImage
+
+  # tauri-action always tars the macOS .app and uploads it, with no option to turn
+  # that off. Only Tauri's auto-updater uses it, and FLIP has none, so keep the .dmg only.
   cleanup:
+    name: Remove updater-only assets
     needs: release
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.release.result != 'skipped' && (github.event_name == 'push' || inputs.publish) }}
     runs-on: ubuntu-22.04
     permissions:
       contents: write
     steps:
-      - name: Remove updater-only assets
+      - name: Delete .app.tar.gz assets
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' \
-            | grep -E '\.app\.tar\.gz(\.sig)?$' \
-            | while read -r asset; do
-                echo "Deleting $asset"
-                gh release delete-asset "$GITHUB_REF_NAME" "$asset" --repo "$GITHUB_REPOSITORY" --yes
-              done
+          assets=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name')
+          mapfile -t updater_assets < <(grep -E '\.app\.tar\.gz(\.sig)?$' <<< "$assets" || true)
+          for asset in "${updater_assets[@]}"; do
+            echo "Deleting $asset"
+            gh release delete-asset "$GITHUB_REF_NAME" "$asset" --repo "$GITHUB_REPOSITORY" --yes
+          done
