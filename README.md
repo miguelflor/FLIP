@@ -60,13 +60,17 @@
 - Optional "remember me" saves your login in the OS keyring (Windows Credential Manager, macOS Keychain, Secret Service on Linux)
 - Automatically logs back in when the CLIP session expires
 - Logging out forgets the saved login and clears the local cache
-- Loads nothing from the internet but CLIP: fonts are bundled with the app
+- Loads nothing from the internet but CLIP and FLIP's own GitHub releases (to check for updates): fonts are bundled with the app
 
 ### **Light & Dark Theme**
 - Light, dark, or follow the system theme (in Settings), with accessible contrast
 
 ### **Portuguese & English**
 - The app is in European Portuguese and English, following the system language or chosen in Settings
+
+### **Automatic Updates**
+- On launch, FLIP checks GitHub for a newer release and offers to install it and restart
+- Updates are signed, and the app refuses one whose signature doesn't match
 
 ---
 
@@ -106,6 +110,8 @@ The installers aren't signed with a paid certificate yet, so your OS will warn y
 - **Windows:** SmartScreen shows "Windows protected your PC". Click **More info → Run anyway**.
 - **macOS:** macOS says FLIP can't be opened. Open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. If it instead says the app is *damaged*, run `xattr -cr /Applications/FLIP.app` in Terminal.
 - **Linux:** for the AppImage, make it executable first: `chmod +x FLIP_*.AppImage`.
+
+After that, FLIP updates itself: when a new version is out it offers to install it on launch. On Linux, updating a `.deb` or `.rpm` install asks for your password.
 
 ### Build from Source
 
@@ -149,6 +155,8 @@ The installers aren't signed with a paid certificate yet, so your OS will warn y
 The [release workflow](.github/workflows/release.yml) checks the tag against the versions, runs lint and tests, then builds for Windows, macOS and Linux (x64 and ARM64) and publishes the release.
 
 To try the builds without releasing anything, run the workflow by hand (**Actions → Build and Release → Run workflow**) with *Publish* unticked. The installers are attached to the run instead.
+
+Published releases are also signed for the auto-updater, which needs the `TAURI_SIGNING_PRIVATE_KEY` repository secret (the contents of the private key file), plus `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if the key has a password. Its public key is `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`. Keep the private key safe: if it's lost, installed apps can't take updates any more, and users must reinstall by hand. Installed apps update from the latest non-prerelease release, so prereleases never reach them.
 
 To sign and notarize the macOS build, add these repository secrets (needs an Apple Developer account): `APPLE_CERTIFICATE` (base64 `.p12`), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD` (app-specific password) and `APPLE_TEAM_ID`. Without them the app is ad-hoc signed.
 
