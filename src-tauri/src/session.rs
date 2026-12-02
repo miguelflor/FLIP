@@ -9,7 +9,9 @@ use tauri::State;
 
 use crate::commands::{load_credentials, post_login};
 use crate::constants::USER_AGENT;
-use crate::errors::{http_error, net_error, SESSION_EXPIRED, UNKNOWN_STUDENT};
+use crate::errors::{
+    http_error, is_raides_redirect, net_error, RAIDES_REQUIRED, SESSION_EXPIRED, UNKNOWN_STUDENT,
+};
 use crate::AppState;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -119,6 +121,9 @@ async fn get(client: &Client, url: &str) -> Result<Option<Vec<u8>>, String> {
     let response = client.get(url).send().await.map_err(net_error)?;
     if !response.status().is_success() {
         return Err(http_error(url, response.status()));
+    }
+    if is_raides_redirect(response.url()) {
+        return Err(RAIDES_REQUIRED.to_string());
     }
     let is_html = response
         .headers()

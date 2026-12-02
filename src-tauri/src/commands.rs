@@ -15,8 +15,9 @@ use crate::cache::{CacheHandler, APP_NAME};
 use crate::constants::{CLIP_BASE, CLIP_HOME, FILE_TYPES};
 use crate::downloads::{choose_download_dir, downloads_dir, save_new_file, unique_path, ZipNames};
 use crate::errors::{
-    http_error, net_error, no_files, INVALID_CREDENTIALS, INVALID_FILE_LINK, LOGIN_FAILED,
-    NO_STUDENT_DATA, SAVE_FAILED, SCHEDULE_UNREADABLE, STUDENT_INFO_UNREADABLE, ZIP_EMPTY,
+    http_error, is_raides_redirect, net_error, no_files, INVALID_CREDENTIALS, INVALID_FILE_LINK,
+    LOGIN_FAILED, NO_STUDENT_DATA, RAIDES_REQUIRED, SAVE_FAILED, SCHEDULE_UNREADABLE,
+    STUDENT_INFO_UNREADABLE, ZIP_EMPTY,
 };
 use crate::parser::{
     extract_aluno_ids, extract_student_info, file_name_from_href, parse_chairs, parse_files,
@@ -190,6 +191,10 @@ async fn post_login_to(
 
     if !response.status().is_success() {
         return Err(LOGIN_FAILED.to_string());
+    }
+    // The login worked, but CLIP shows nothing else until the RAIDES form is filled in
+    if is_raides_redirect(response.url()) {
+        return Err(RAIDES_REQUIRED.to_string());
     }
     let html = response.text().await.map_err(net_error)?;
     if html.contains("Autenticação inválida") {
@@ -595,6 +600,25 @@ mod tests {
         assert_eq!(
             post_login_answered_with(LOGIN_FORM).await,
             Err(LOGIN_FAILED.to_string())
+        );
+    }
+
+    #[tokio::test]
+    async fn login_asks_for_raides_when_clip_redirects_to_its_form() {
+        let mut server = mockito::Server::new_async().await;
+        let _login = server
+            .mock("POST", "/")
+            .with_status(302)
+            .with_header("location", "/ficha_raides")
+            .create();
+        let _raides = server
+            .mock("GET", "/ficha_raides")
+            .with_header("content-type", "text/html; charset=utf-8")
+            .with_body("<h1>Ficha RAIDES</h1>")
+            .create();
+        assert_eq!(
+            post_login_to(&Client::new(), &server.url(), "a.user", "pw").await,
+            Err(RAIDES_REQUIRED.to_string())
         );
     }
 

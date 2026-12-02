@@ -18,6 +18,16 @@ pub const SAVE_FAILED: &str = "save_failed";
 pub const ZIP_EMPTY: &str = "zip_empty";
 pub const INVALID_PERIOD: &str = "invalid_period";
 pub const NO_STUDENT_DATA: &str = "no_student_data";
+/// CLIP sends the student to its RAIDES form until they fill it in, and shows no other page.
+pub const RAIDES_REQUIRED: &str = "raides_required";
+
+/// The path CLIP redirects to while the RAIDES form is not filled in.
+pub const RAIDES_PATH: &str = "/ficha_raides";
+
+/// True when CLIP answered with its RAIDES form instead of the page asked for.
+pub fn is_raides_redirect(url: &reqwest::Url) -> bool {
+    url.path().starts_with(RAIDES_PATH)
+}
 
 /// A failed request to CLIP, as an error for the user.
 pub fn net_error(e: reqwest::Error) -> String {
