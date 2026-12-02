@@ -206,11 +206,34 @@ jobs:
         run: npm ci
         working-directory: vue-app
 
+      # Released builds also get signed updater bundles and a latest.json, which the
+      # installed apps read to update themselves. Build-only runs skip them, so they need
+      # no signing key (and local builds stay as they were).
+      - name: Enable updater artifacts
+        if: ${{ github.event_name == 'push' || inputs.publish }}
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [[ -z "$TAURI_SIGNING_PRIVATE_KEY" ]]; then
+            echo "::error::The TAURI_SIGNING_PRIVATE_KEY secret is missing: updates can't be signed. See Releasing in the README."
+            exit 1
+          fi
+          node -e "
+            const fs = require('fs');
+            const file = 'src-tauri/tauri.conf.json';
+            const conf = JSON.parse(fs.readFileSync(file, 'utf8'));
+            conf.bundle.createUpdaterArtifacts = true;
+            fs.writeFileSync(file, JSON.stringify(conf, null, 2));
+          "
+
       # Without tagName, tauri-action only builds and creates no release.
       - name: Build (and release when publishing)
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ (github.event_name == 'push' || inputs.publish) && github.ref_name || '' }}
           releaseName: 'FLIP v__VERSION__'
@@ -219,6 +242,8 @@ jobs:
           prerelease: ${{ contains(github.ref_name, '-alpha') || contains(github.ref_name, '-beta') || contains(github.ref_name, '-rc') }}
           args: ${{ matrix.args }}
           projectPath: './src-tauri'
+          # Windows apps installed from either installer update with the NSIS one by default
+          updaterJsonPreferNsis: true
 
       - name: Attach installers to the run
         if: ${{ !(github.event_name == 'push' || inputs.publish) }}
@@ -234,24 +259,26 @@ jobs:
             src-tauri/target/**/release/bundle/rpm/*.rpm
             src-tauri/target/**/release/bundle/appimage/*.AppImage
 
-  # tauri-action always tars the macOS .app and uploads it, with no option to turn
-  # that off. Only Tauri's auto-updater uses it, and FLIP has none, so keep the .dmg only.
-  cleanup:
-    name: Remove updater-only assets
+  # Each build job merges its platform into the release's latest.json. Check none was
+  # lost, so no installed app is left without updates.
+  check-updater:
+    name: Check latest.json
     needs: release
     if: ${{ !cancelled() && needs.release.result != 'skipped' && (github.event_name == 'push' || inputs.publish) }}
     runs-on: ubuntu-22.04
-    permissions:
-      contents: write
     steps:
-      - name: Delete .app.tar.gz assets
+      - name: Check every platform is in latest.json
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          assets=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name')
-          mapfile -t updater_assets < <(grep -E '\.app\.tar\.gz(\.sig)?$' <<< "$assets" || true)
-          for asset in "${updater_assets[@]}"; do
-            echo "Deleting $asset"
-            gh release delete-asset "$GITHUB_REF_NAME" "$asset" --repo "$GITHUB_REPOSITORY" --yes
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern latest.json
+          jq '.platforms | keys' latest.json
+          missing=0
+          for platform in linux-x86_64 linux-aarch64 windows-x86_64 windows-aarch64 darwin-aarch64 darwin-x86_64; do
+            if ! jq -e --arg p "$platform" '.platforms[$p].signature | length > 0' latest.json > /dev/null; then
+              echo "::error::latest.json has no signed update for $platform. Re-run the failed build job."
+              missing=1
+            fi
           done
+          exit $missing
