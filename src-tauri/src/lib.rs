@@ -50,6 +50,7 @@ pub fn run() {
 
     let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             setup_cache(app)?;
             let settings = app.path().app_config_dir()?.join("settings.json");
@@ -70,6 +71,7 @@ pub fn run() {
             commands::logout,
             commands::saved_login,
             commands::forget_login,
+            commands::open_clip,
             commands::get_student_info,
             commands::get_chairs,
             commands::get_available_years,

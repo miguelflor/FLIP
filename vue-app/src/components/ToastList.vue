@@ -29,7 +29,10 @@
             v-else
             class="h-5 w-5 text-red-600 shrink-0"
           />
-          <span class="flex-1 text-sm font-medium">{{ toast.message }}</span>
+          <ClipLinkText
+            class="flex-1 text-sm font-medium"
+            :text="toast.message"
+          />
           <button
             :class="[
               'shrink-0 p-1 rounded-full transition-colors',
@@ -60,6 +63,7 @@
 
 <script setup lang="ts">
 import { CheckCircle, XCircle, X } from 'lucide-vue-next';
+import ClipLinkText from './ClipLinkText.vue';
 import { useToast } from '../composables/useToast';
 import { t } from '../lib/i18n';
 

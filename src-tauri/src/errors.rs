@@ -20,6 +20,7 @@ pub const INVALID_PERIOD: &str = "invalid_period";
 pub const NO_STUDENT_DATA: &str = "no_student_data";
 /// CLIP sends the student to its RAIDES form until they fill it in, and shows no other page.
 pub const RAIDES_REQUIRED: &str = "raides_required";
+pub const OPEN_CLIP_FAILED: &str = "open_clip_failed";
 
 /// The path CLIP redirects to while the RAIDES form is not filled in.
 pub const RAIDES_PATH: &str = "/ficha_raides";

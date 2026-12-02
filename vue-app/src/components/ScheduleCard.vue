@@ -69,7 +69,7 @@
       v-else-if="error"
       class="text-center py-16 text-red-400 text-sm"
     >
-      {{ error }}
+      <ClipLinkText :text="error" />
     </div>
 
     <!-- Calendar grid -->
@@ -199,6 +199,7 @@
 import { computed, onMounted, onUnmounted, ref, toRef } from "vue";
 import { Calendar, CalendarArrowDown, ImageDown, MapPin, RefreshCw } from "lucide-vue-next";
 import { toBlob } from "html-to-image";
+import ClipLinkText from "./ClipLinkText.vue";
 import { useClipQuery } from "../composables/useClipQuery";
 import { useToast } from "../composables/useToast";
 import { isCancelled, saveDownload, savedMessage } from "../lib/downloads";

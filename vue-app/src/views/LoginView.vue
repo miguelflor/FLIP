@@ -51,7 +51,7 @@
           class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800"
           role="alert"
         >
-          <p>{{ t('login.autoFailed', { error: autoLoginError }) }}</p>
+          <p><ClipLinkText :text="t('login.autoFailed', { error: autoLoginError })" /></p>
           <button
             type="button"
             class="mt-2 font-semibold underline cursor-pointer"
@@ -78,6 +78,7 @@
 import { onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { invoke } from '@tauri-apps/api/core';
+import ClipLinkText from '../components/ClipLinkText.vue';
 import LoginForm from '../components/LoginForm.vue';
 import { useStudent } from '../composables/useStudent';
 import { t, translateError } from '../lib/i18n';

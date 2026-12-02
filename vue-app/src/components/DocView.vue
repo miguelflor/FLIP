@@ -51,7 +51,7 @@
         v-else-if="error"
         class="text-red-500 py-2"
       >
-        <p>{{ error }}</p>
+        <p><ClipLinkText :text="error" /></p>
         <button
           class="text-brand-700 hover:underline mt-1"
           @click="refreshChairs"
@@ -99,6 +99,7 @@
 import { computed, ref, toRef } from 'vue';
 import { FolderOpen, RefreshCw } from 'lucide-vue-next';
 import ChairItem from './ChairItem.vue';
+import ClipLinkText from './ClipLinkText.vue';
 import { PeriodType } from '../lib/clipVars';
 import { useClipQuery } from '../composables/useClipQuery';
 import { forgetCourseFiles } from '../composables/useCourseFiles';

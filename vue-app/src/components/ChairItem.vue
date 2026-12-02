@@ -44,7 +44,7 @@
         class="text-red-500"
         role="alert"
       >
-        <p>{{ listError }}</p>
+        <p><ClipLinkText :text="listError" /></p>
         <button
           type="button"
           class="text-brand-700 hover:underline cursor-pointer"
@@ -105,6 +105,7 @@ const backgroundListings = { queue: Promise.resolve() };
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
 import { ChevronRight, Download, FolderDown } from "lucide-vue-next";
+import ClipLinkText from "./ClipLinkText.vue";
 import { PERIOD_N, PERIOD_TYPE, UNIDADE, YEAR } from "../lib/clipVars";
 import { useToast } from "../composables/useToast";
 import { invokeClip, useStudent } from "../composables/useStudent";

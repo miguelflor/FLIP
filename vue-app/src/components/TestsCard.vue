@@ -27,7 +27,7 @@
       v-else-if="error"
       class="py-10 text-center text-red-400 text-sm"
     >
-      {{ error }}
+      <ClipLinkText :text="error" />
     </div>
     <div
       v-else-if="!tests?.length"
@@ -82,6 +82,7 @@
 <script setup lang="ts">
 import { computed, toRef } from 'vue';
 import { ClipboardList, MapPin, RefreshCw } from 'lucide-vue-next';
+import ClipLinkText from './ClipLinkText.vue';
 import { useClipQuery } from '../composables/useClipQuery';
 import { locale, t } from '../lib/i18n';
 

@@ -148,6 +148,7 @@ const pt = {
   'error.no_student_data': 'Esta conta não tem dados de aluno no CLIP',
   'error.raides_required':
     'O CLIP pede que preencha a ficha RAIDES antes de mostrar outras páginas. Preencha-a em clip.fct.unl.pt e volte a iniciar sessão.',
+  'error.open_clip_failed': 'Não foi possível abrir o CLIP no navegador',
   'error.unknown_student': 'Este aluno não pertence à sessão iniciada',
   'error.invalid_period': 'Ano ou período inválido',
   'error.cache_error': 'Erro ao aceder à cache local',
@@ -291,6 +292,7 @@ const en: Record<MessageKey, string> = {
   'error.no_student_data': 'This account has no student data on CLIP',
   'error.raides_required':
     'CLIP asks you to fill in the RAIDES form before showing any other page. Fill it in at clip.fct.unl.pt, then sign in again.',
+  'error.open_clip_failed': "Couldn't open CLIP in the browser",
   'error.unknown_student': "This student doesn't belong to the signed-in account",
   'error.invalid_period': 'Invalid year or period',
   'error.cache_error': "Couldn't access the local cache",

@@ -16,8 +16,8 @@ use crate::constants::{CLIP_BASE, CLIP_HOME, FILE_TYPES};
 use crate::downloads::{choose_download_dir, downloads_dir, save_new_file, unique_path, ZipNames};
 use crate::errors::{
     http_error, is_raides_redirect, net_error, no_files, INVALID_CREDENTIALS, INVALID_FILE_LINK,
-    LOGIN_FAILED, NO_STUDENT_DATA, RAIDES_REQUIRED, SAVE_FAILED, SCHEDULE_UNREADABLE,
-    STUDENT_INFO_UNREADABLE, ZIP_EMPTY,
+    LOGIN_FAILED, NO_STUDENT_DATA, OPEN_CLIP_FAILED, RAIDES_REQUIRED, SAVE_FAILED,
+    SCHEDULE_UNREADABLE, STUDENT_INFO_UNREADABLE, ZIP_EMPTY,
 };
 use crate::parser::{
     extract_aluno_ids, extract_student_info, file_name_from_href, parse_chairs, parse_files,
@@ -97,6 +97,17 @@ pub async fn auto_login(state: State<'_, AppState>) -> Result<Option<LoginRespon
 #[command]
 pub fn saved_login() -> Option<String> {
     load_credentials().map(|(username, _)| username)
+}
+
+/// Opens CLIP in the default browser, e.g. to fill in the RAIDES form. The address is fixed
+/// here so the page cannot ask the app to open anything else.
+#[command]
+pub fn open_clip(app: AppHandle) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener().open_url(CLIP_BASE, None::<&str>).map_err(|e| {
+        log::warn!("Couldn't open CLIP in the browser: {e}");
+        OPEN_CLIP_FAILED.to_string()
+    })
 }
 
 /// Forgets the saved login, without logging out.
