@@ -103,6 +103,15 @@ const pt = {
   'toast.close': 'Fechar notificação',
   'settings.close': 'Fechar definições',
 
+  // Updates
+  'update.available': 'Está disponível o FLIP {version}',
+  'update.hint': 'A aplicação reinicia depois de instalar a atualização.',
+  'update.install': 'Atualizar e reiniciar',
+  'update.later': 'Mais tarde',
+  'update.downloading': 'A transferir... {percent}%',
+  'update.installing': 'A instalar...',
+  'update.failed': 'Não foi possível instalar a atualização.',
+
   // Settings
   'settings.title': 'Definições',
   'settings.appearance': 'Aparência',
@@ -248,6 +257,14 @@ const en: Record<MessageKey, string> = {
 
   'toast.close': 'Close notification',
   'settings.close': 'Close settings',
+
+  'update.available': 'FLIP {version} is available',
+  'update.hint': 'The app restarts once the update is installed.',
+  'update.install': 'Update and restart',
+  'update.later': 'Later',
+  'update.downloading': 'Downloading... {percent}%',
+  'update.installing': 'Installing...',
+  'update.failed': "Couldn't install the update.",
 
   'settings.title': 'Settings',
   'settings.appearance': 'Appearance',

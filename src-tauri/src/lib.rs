@@ -60,6 +60,14 @@ pub fn run() {
         .manage(AppState::default())
         .manage(settings::UiLanguage::default());
 
+    // Updates come from the GitHub releases, see plugins.updater in tauri.conf.json
+    #[cfg(desktop)]
+    {
+        builder = builder
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .plugin(tauri_plugin_process::init());
+    }
+
     if config.logging {
         builder = builder.plugin(tauri_plugin_log::Builder::default().build());
     }
