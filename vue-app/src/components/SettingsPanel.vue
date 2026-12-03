@@ -129,6 +129,14 @@
         </button>
       </div>
     </SettingsSection>
+
+    <p
+      v-if="version"
+      class="text-center text-xs text-slate-400"
+      data-testid="app-version"
+    >
+      {{ t('settings.version', { version }) }}
+    </p>
   </div>
 </template>
 
@@ -136,6 +144,7 @@
 import { computed, onMounted, ref, type Component } from 'vue';
 import { Database, Files, FolderDown, KeyRound, Monitor, Moon, Palette, Sun } from 'lucide-vue-next';
 import { invoke } from '@tauri-apps/api/core';
+import { getVersion } from '@tauri-apps/api/app';
 import ChoiceGroup from './ChoiceGroup.vue';
 import SettingsSection from './SettingsSection.vue';
 import { usePreload, type PreloadChoice } from '../composables/usePreload';
@@ -180,8 +189,14 @@ const folder = ref<string | null>(null);
 const loadingFolder = ref(true);
 const choosing = ref(false);
 
+// The installed version, so users can tell which one they're on
+const version = ref<string | null>(null);
+
 onMounted(async () => {
   loadSavedLogin();
+  getVersion()
+    .then((v) => (version.value = v))
+    .catch((e) => console.error('Error reading the app version:', e));
   try {
     folder.value = await invoke<string | null>('get_download_dir');
   } catch (e) {

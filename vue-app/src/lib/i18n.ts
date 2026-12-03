@@ -105,6 +105,7 @@ const pt = {
 
   // Updates
   'update.available': 'Está disponível o FLIP {version}',
+  'settings.version': 'FLIP versão {version}',
   'update.hint': 'A aplicação reinicia depois de instalar a atualização.',
   'update.install': 'Atualizar e reiniciar',
   'update.later': 'Mais tarde',
@@ -259,6 +260,7 @@ const en: Record<MessageKey, string> = {
   'settings.close': 'Close settings',
 
   'update.available': 'FLIP {version} is available',
+  'settings.version': 'FLIP version {version}',
   'update.hint': 'The app restarts once the update is installed.',
   'update.install': 'Update and restart',
   'update.later': 'Later',

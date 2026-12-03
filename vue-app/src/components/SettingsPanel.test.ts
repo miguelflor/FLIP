@@ -7,6 +7,7 @@ import { useTheme } from '../composables/useTheme';
 import { usePreload } from '../composables/usePreload';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
+vi.mock('@tauri-apps/api/app', () => ({ getVersion: () => Promise.resolve('0.4.0') }));
 
 /** The radio buttons of the choice group with this legend. */
 const choices = (wrapper: ReturnType<typeof mount>, legend: string) =>
@@ -34,6 +35,13 @@ describe('SettingsPanel download folder', () => {
     await flushPromises();
     expect(wrapper.get('[data-testid="download-folder"]').text()).toContain('será pedida na primeira transferência');
     expect(wrapper.get('[data-testid="change-folder"]').text()).toBe('Escolher pasta');
+  });
+
+  it('shows the installed version', async () => {
+    answer(null, null);
+    const wrapper = mount(SettingsPanel);
+    await flushPromises();
+    expect(wrapper.get('[data-testid="app-version"]').text()).toBe('FLIP versão 0.4.0');
   });
 
   it('shows the chosen folder and changes it', async () => {
