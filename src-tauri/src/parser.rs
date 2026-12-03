@@ -4,14 +4,14 @@ use scraper::{ElementRef, Html, Selector};
 use strum::IntoEnumIterator;
 
 use crate::constants::{N_ROWS_SCHEDULE_TABLE, PERIOD_N, PERIOD_TYPE};
+use crate::request::Request;
 use crate::types::{Chair, ChairsByPeriod, ClassType, CourseFile, ScheduleItem, Test, Weekday};
 use crate::types::{HourMinute, Schedule};
-use crate::url::{Url, UrlType};
 use crate::utils::decode_clip_text;
 
 // Helper struct for parsing student info
 pub struct ParsedStudentInfo {
-    pub photo_url: Url,
+    pub photo: Request,
     pub student_name: String,
     pub course: String,
 }
@@ -106,10 +106,7 @@ pub fn extract_student_info(html: &str) -> Option<ParsedStudentInfo> {
     })?;
 
     Some(ParsedStudentInfo {
-        photo_url: Url {
-            value: photo_url,
-            url_type: UrlType::Photo,
-        },
+        photo: Request::photo(photo_url),
         student_name,
         course,
     })

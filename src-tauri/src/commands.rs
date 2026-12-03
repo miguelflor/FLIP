@@ -23,6 +23,7 @@ use crate::parser::{
     extract_aluno_ids, extract_student_info, file_name_from_href, parse_chairs, parse_files,
     parse_schedule, parse_tests,
 };
+use crate::request::Request;
 use crate::session::{
     fetch, get_session, get_student_session, is_login_page, new_http_client, ClipClient,
 };
@@ -31,7 +32,6 @@ use crate::types::{
     ChairsResponse, CourseDownload, CourseFile, FileParams, FileRef, LoginResponse, Schedule,
     StudentInfo, Test,
 };
-use crate::url::Url;
 use crate::utils::decode_clip_text;
 use crate::{AppState, Session};
 
@@ -227,14 +227,14 @@ pub async fn get_student_info(
 ) -> Result<StudentInfo, String> {
     let client = get_student_session(&state, &session_id, &student_id)?;
 
-    let url = Url::student(&student_id);
+    let request = Request::student(&student_id);
 
-    let html = cache.get(&url, &client).await?;
+    let html = cache.get(&request, &client).await?;
 
     // Extract student info from HTML
     if let Some(parsed_info) = extract_student_info(&html) {
         // Photo comes back from the cache already base64-encoded
-        let photo_data = cache.get(&parsed_info.photo_url, &client).await.ok();
+        let photo_data = cache.get(&parsed_info.photo, &client).await.ok();
 
         Ok(StudentInfo {
             photo_data,
@@ -257,12 +257,12 @@ pub async fn get_chairs(
 ) -> Result<ChairsResponse, String> {
     let client = get_student_session(&state, &session_id, &student_id)?;
 
-    let url = Url::year_student(&year, student_id.as_str());
+    let request = Request::year_student(&year, student_id.as_str());
 
     let fetch = if use_cache.unwrap_or(true) {
-        cache.get(&url, &client).await
+        cache.get(&request, &client).await
     } else {
-        cache.put(&url, &client).await
+        cache.put(&request, &client).await
     };
 
     let html = match fetch {
@@ -294,9 +294,9 @@ pub async fn get_available_years(
 ) -> Result<serde_json::Value, String> {
     let client = get_student_session(&state, &session_id, &student_id)?;
 
-    let url = Url::student_years(&student_id);
+    let request = Request::student_years(&student_id);
 
-    let body = cache.get(&url, &client).await?;
+    let body = cache.get(&request, &client).await?;
     let years = crate::parser::extract_years(&body);
 
     Ok(serde_json::json!({
@@ -375,10 +375,10 @@ async fn zip_files<W: Write + Seek>(
     for file in files {
         let entry = names.entry(&[folder, &file.type_name], &file_name_from_href(&file.href));
         let (client, slots) = (client.clone(), slots.clone());
-        let url = format!("{base}{}", file.href);
+        let request = Request::file(format!("{base}{}", file.href));
         downloads.spawn(async move {
             let _slot = slots.acquire_owned().await;
-            (entry, fetch(&client, &url).await)
+            (entry, fetch(&client, &request).await)
         });
     }
 
@@ -425,7 +425,7 @@ pub async fn list_files(
     let pages = FILE_TYPES
         .iter()
         .map(|(code, name)| {
-            let url = Url::documents(
+            let request = Request::documents(
                 &student_id,
                 &params.year,
                 &params.period,
@@ -433,7 +433,7 @@ pub async fn list_files(
                 &params.unit_id,
                 code,
             );
-            (url.value, *name)
+            (request, *name)
         })
         .collect();
     files_on_pages(&client, pages).await
@@ -444,14 +444,14 @@ pub async fn list_files(
 /// Not cached, since CLIP file links expire with the session.
 async fn files_on_pages(
     client: &ClipClient,
-    pages: Vec<(String, &'static str)>,
+    pages: Vec<(Request, &'static str)>,
 ) -> Result<Vec<CourseFile>, String> {
     let handles: VecThr<Result<Vec<CourseFile>, String>> = pages
         .into_iter()
-        .map(|(url, type_name)| {
+        .map(|(request, type_name)| {
             let client = client.clone();
             tokio::spawn(async move {
-                let html = decode_clip_text(&fetch(&client, &url).await?);
+                let html = decode_clip_text(&fetch(&client, &request).await?);
                 Ok(parse_files(&html, type_name))
             })
         })
@@ -479,7 +479,7 @@ pub async fn download_file(
         return Err(INVALID_FILE_LINK.to_string());
     }
 
-    let bytes = fetch(&client, &format!("{}{}", CLIP_BASE, href)).await?;
+    let bytes = fetch(&client, &Request::file(format!("{}{}", CLIP_BASE, href))).await?;
     let path = save_new_file(
         &downloads_dir(&app).await?,
         &file_name_from_href(&href),
@@ -512,12 +512,12 @@ pub async fn get_schedule(
 ) -> Result<Schedule, String> {
     let client = get_student_session(&state, &session_id, &student_id)?;
 
-    let url = Url::schedule(&student_id, &year, &period)?;
+    let request = Request::schedule(&student_id, &year, &period)?;
 
     let html = if use_cache.unwrap_or(true) {
-        cache.get(&url, &client).await?
+        cache.get(&request, &client).await?
     } else {
-        cache.put(&url, &client).await?
+        cache.put(&request, &client).await?
     };
 
     parse_schedule(&html).map_err(|e| {
@@ -537,11 +537,11 @@ pub async fn get_tests(
     use_cache: Option<bool>,
 ) -> Result<Vec<Test>, String> {
     let client = get_student_session(&state, &session_id, &student_id)?;
-    let url = Url::tests(&student_id, &year, &period)?;
+    let request = Request::tests(&student_id, &year, &period)?;
     let html = if use_cache.unwrap_or(true) {
-        cache.get(&url, &client).await?
+        cache.get(&request, &client).await?
     } else {
-        cache.put(&url, &client).await?
+        cache.put(&request, &client).await?
     };
     Ok(parse_tests(&html))
 }
@@ -655,8 +655,8 @@ mod tests {
             .with_body(file_page("b.pdf"))
             .create();
         let pages = vec![
-            (format!("{}/a", server.url()), "Problemas"),
-            (format!("{}/b", server.url()), "Outros"),
+            (Request::file(format!("{}/a", server.url())), "Problemas"),
+            (Request::file(format!("{}/b", server.url())), "Outros"),
         ];
         let files = files_on_pages(&test_client(), pages).await.unwrap();
         let got: Vec<_> = files
@@ -675,8 +675,8 @@ mod tests {
             .create();
         let _b = server.mock("GET", "/b").with_status(503).create();
         let pages = vec![
-            (format!("{}/a", server.url()), "Problemas"),
-            (format!("{}/b", server.url()), "Outros"),
+            (Request::file(format!("{}/a", server.url())), "Problemas"),
+            (Request::file(format!("{}/b", server.url())), "Outros"),
         ];
         assert_eq!(
             files_on_pages(&test_client(), pages).await.unwrap_err(),

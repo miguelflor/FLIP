@@ -4,10 +4,10 @@ mod constants;
 mod downloads;
 mod errors;
 mod parser;
+mod request;
 mod session;
 mod settings;
 mod types;
-mod url;
 mod utils;
 
 use std::collections::HashMap;
