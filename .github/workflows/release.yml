@@ -266,6 +266,8 @@ jobs:
     needs: release
     if: ${{ !cancelled() && needs.release.result != 'skipped' && (github.event_name == 'push' || inputs.publish) }}
     runs-on: ubuntu-22.04
+    permissions:
+      contents: write
     steps:
       - name: Check every platform is in latest.json
         shell: bash
@@ -282,3 +284,17 @@ jobs:
             fi
           done
           exit $missing
+
+      # The .sig files only feed latest.json, which carries each signature itself.
+      # Once it's complete they're clutter next to the installers.
+      - name: Delete the .sig assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          assets=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name')
+          mapfile -t sigs < <(grep -E '\.sig$' <<< "$assets" || true)
+          for asset in "${sigs[@]}"; do
+            echo "Deleting $asset"
+            gh release delete-asset "$GITHUB_REF_NAME" "$asset" --repo "$GITHUB_REPOSITORY" --yes
+          done
