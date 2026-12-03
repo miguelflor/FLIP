@@ -1,63 +1,105 @@
 <template>
-  <div
-    v-if="state !== 'idle' && update"
-    class="fixed bottom-4 right-4 z-50 max-w-sm w-full shadow-lg rounded-lg border border-slate-200 bg-white p-4 text-sm"
-    role="status"
-    aria-live="polite"
-  >
-    <div class="flex items-start gap-3">
-      <Download class="h-5 w-5 text-brand-700 shrink-0 mt-0.5" />
-      <div class="flex-1 min-w-0">
-        <p class="font-medium text-slate-900">
-          {{ t('update.available', { version: update.version }) }}
-        </p>
-        <p
-          v-if="state === 'installing'"
-          class="mt-1 text-slate-500"
-        >
-          {{ progress === null ? t('update.installing') : t('update.downloading', { percent: Math.round(progress * 100) }) }}
-        </p>
-        <p
-          v-else-if="state === 'failed'"
-          class="mt-1 text-red-700"
-        >
-          {{ t('update.failed') }}
-        </p>
-        <p
-          v-else
-          class="mt-1 text-slate-500"
-        >
-          {{ t('update.hint') }}
-        </p>
-        <div
-          v-if="state !== 'installing'"
-          class="mt-3 flex gap-2"
-        >
-          <button
-            class="px-3 py-1.5 cursor-pointer rounded-md bg-linear-to-r from-brand-700 to-brand-600 text-white font-medium hover:from-brand-800 hover:to-brand-700 transition-colors"
-            @click="install"
+  <transition name="slide-up">
+    <div
+      v-if="visible && update"
+      class="fixed bottom-4 right-4 z-50 max-w-sm w-[calc(100%-2rem)] bg-white rounded-xl shadow-lg border border-slate-200 overflow-hidden text-sm"
+      role="status"
+      aria-live="polite"
+    >
+      <div class="flex items-start gap-3 p-4">
+        <div class="shrink-0 w-9 h-9 rounded-full bg-brand-50 flex items-center justify-center">
+          <Download class="w-5 h-5 text-brand-700" />
+        </div>
+        <div class="flex-1 min-w-0">
+          <p class="font-semibold text-slate-900">
+            {{ t('update.available', { version: update.version }) }}
+          </p>
+          <p
+            v-if="state === 'installFailed'"
+            class="mt-0.5 text-red-700"
           >
-            {{ state === 'failed' ? t('common.retry') : t('update.install') }}
-          </button>
-          <button
-            class="px-3 py-1.5 cursor-pointer rounded-md text-slate-600 hover:bg-slate-100 transition-colors"
-            @click="dismiss"
+            {{ t('update.failed') }}
+          </p>
+          <p
+            v-else-if="state === 'installing'"
+            class="mt-0.5 text-slate-500"
           >
-            {{ t('update.later') }}
-          </button>
+            {{ installingText }}
+          </p>
+          <p
+            v-else
+            class="mt-0.5 text-slate-500"
+          >
+            {{ t('update.hint') }}
+          </p>
+          <div
+            v-if="state !== 'installing'"
+            class="mt-3 flex flex-wrap gap-2"
+          >
+            <button
+              type="button"
+              :class="PRIMARY_BUTTON"
+              @click="install"
+            >
+              {{ state === 'installFailed' ? t('common.retry') : t('update.install') }}
+            </button>
+            <button
+              type="button"
+              :class="BUTTON"
+              @click="dismissPrompt"
+            >
+              {{ t('update.later') }}
+            </button>
+          </div>
         </div>
       </div>
+      <!-- Download progress, along the bottom edge like the toasts' timer -->
+      <div
+        v-if="state === 'installing'"
+        class="h-1 w-full bg-brand-100"
+      >
+        <div
+          class="h-full bg-brand-600 origin-left transition-transform"
+          :class="{ 'animate-pulse': progress === null }"
+          :style="{ transform: `scaleX(${progress ?? 1})` }"
+        />
+      </div>
     </div>
-  </div>
+  </transition>
 </template>
 
 <script setup lang="ts">
-import { onMounted } from 'vue';
+import { computed, onMounted } from 'vue';
 import { Download } from 'lucide-vue-next';
 import { useUpdater } from '../composables/useUpdater';
+import { BUTTON, PRIMARY_BUTTON } from '../lib/buttons';
 import { t } from '../lib/i18n';
 
-const { update, state, progress, checkForUpdate, install, dismiss } = useUpdater();
+const { update, state, progress, promptDismissed, checkOnLaunch, install, dismissPrompt } = useUpdater();
 
-onMounted(checkForUpdate);
+// Once put off, the prompt stays away; Settings keeps offering the update
+const visible = computed(
+  () => !promptDismissed.value && ['available', 'installing', 'installFailed'].includes(state.value),
+);
+
+const installingText = computed(() =>
+  progress.value === null
+    ? t('update.installing')
+    : t('update.downloading', { percent: Math.round(progress.value * 100) }),
+);
+
+onMounted(checkOnLaunch);
 </script>
+
+<style scoped>
+.slide-up-enter-active,
+.slide-up-leave-active {
+  transition: all 0.3s ease-out;
+}
+
+.slide-up-enter-from,
+.slide-up-leave-to {
+  transform: translateY(1rem);
+  opacity: 0;
+}
+</style>

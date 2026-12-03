@@ -130,19 +130,52 @@
       </div>
     </SettingsSection>
 
-    <p
-      v-if="version"
-      class="text-center text-xs text-slate-400"
-      data-testid="app-version"
+    <SettingsSection
+      :title="t('settings.updates')"
+      :icon="RefreshCw"
     >
-      {{ t('settings.version', { version }) }}
-    </p>
+      <div class="flex flex-col sm:flex-row sm:items-center gap-3">
+        <div class="min-w-0 flex-1">
+          <p
+            class="font-medium text-slate-900"
+            data-testid="app-version"
+          >
+            {{ version ? t('settings.version', { version }) : 'FLIP' }}
+          </p>
+          <p
+            :class="['mt-1', updateFailed ? 'text-red-700' : 'text-slate-500']"
+            data-testid="update-status"
+          >
+            {{ updateStatus }}
+          </p>
+        </div>
+        <button
+          v-if="updateState === 'available' || updateState === 'installFailed'"
+          type="button"
+          :class="PRIMARY_BUTTON"
+          data-testid="install-update"
+          @click="install"
+        >
+          {{ updateState === 'installFailed' ? t('common.retry') : t('update.install') }}
+        </button>
+        <button
+          v-else-if="updateState !== 'installing'"
+          type="button"
+          :class="BUTTON"
+          :disabled="updateState === 'checking'"
+          data-testid="check-update"
+          @click="checkNow"
+        >
+          {{ updateState === 'checking' ? t('update.checking') : t('update.check') }}
+        </button>
+      </div>
+    </SettingsSection>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref, type Component } from 'vue';
-import { Database, Files, FolderDown, KeyRound, Monitor, Moon, Palette, Sun } from 'lucide-vue-next';
+import { Database, Files, FolderDown, KeyRound, Monitor, Moon, Palette, RefreshCw, Sun } from 'lucide-vue-next';
 import { invoke } from '@tauri-apps/api/core';
 import { getVersion } from '@tauri-apps/api/app';
 import ChoiceGroup from './ChoiceGroup.vue';
@@ -150,10 +183,9 @@ import SettingsSection from './SettingsSection.vue';
 import { usePreload, type PreloadChoice } from '../composables/usePreload';
 import { useToast } from '../composables/useToast';
 import { useTheme, type ThemeChoice } from '../composables/useTheme';
+import { useUpdater } from '../composables/useUpdater';
+import { BUTTON, PRIMARY_BUTTON } from '../lib/buttons';
 import { t, translateError, useLanguage, type LanguageChoice } from '../lib/i18n';
-
-const BUTTON =
-  'shrink-0 cursor-pointer px-3 py-2 bg-white border border-slate-200 text-slate-700 rounded-md hover:shadow-sm hover:bg-slate-50 transition-all font-medium disabled:opacity-50';
 
 const { success, error } = useToast();
 
@@ -189,8 +221,32 @@ const folder = ref<string | null>(null);
 const loadingFolder = ref(true);
 const choosing = ref(false);
 
-// The installed version, so users can tell which one they're on
+// Updates: the installed version, and a way to update after putting the prompt off
 const version = ref<string | null>(null);
+const { update, state: updateState, progress, checkNow, install } = useUpdater();
+
+const updateFailed = computed(() => ['checkFailed', 'installFailed'].includes(updateState.value));
+
+const updateStatus = computed(() => {
+  switch (updateState.value) {
+    case 'checking':
+      return t('update.checking');
+    case 'upToDate':
+      return t('update.upToDate');
+    case 'checkFailed':
+      return t('update.checkFailed');
+    case 'available':
+      return t('update.available', { version: update.value?.version ?? '' });
+    case 'installing':
+      return progress.value === null
+        ? t('update.installing')
+        : t('update.downloading', { percent: Math.round(progress.value * 100) });
+    case 'installFailed':
+      return t('update.failed');
+    default:
+      return t('update.hintCheck');
+  }
+});
 
 onMounted(async () => {
   loadSavedLogin();

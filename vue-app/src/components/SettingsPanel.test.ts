@@ -5,9 +5,14 @@ import SettingsPanel from './SettingsPanel.vue';
 import { useToast } from '../composables/useToast';
 import { useTheme } from '../composables/useTheme';
 import { usePreload } from '../composables/usePreload';
+import { resetUpdater, useUpdater } from '../composables/useUpdater';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/api/app', () => ({ getVersion: () => Promise.resolve('0.4.0') }));
+
+const { check, relaunch } = vi.hoisted(() => ({ check: vi.fn(), relaunch: vi.fn() }));
+vi.mock('@tauri-apps/plugin-updater', () => ({ check }));
+vi.mock('@tauri-apps/plugin-process', () => ({ relaunch }));
 
 /** The radio buttons of the choice group with this legend. */
 const choices = (wrapper: ReturnType<typeof mount>, legend: string) =>
@@ -183,5 +188,52 @@ describe('SettingsPanel language', () => {
     expect(choices(wrapper, 'Language')).toHaveLength(3);
     expect(document.documentElement.lang).toBe('en');
     useLanguage().setLanguage('system');
+  });
+});
+
+describe('SettingsPanel updates', () => {
+  beforeEach(() => {
+    vi.mocked(invoke).mockReset();
+    answer(null, null);
+    resetUpdater();
+    check.mockReset();
+    relaunch.mockReset();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  it('still offers an update the prompt was put off for', async () => {
+    const update = { version: '0.5.0', downloadAndInstall: vi.fn().mockResolvedValue(undefined) };
+    check.mockResolvedValue(update);
+    await useUpdater().checkOnLaunch();
+    useUpdater().dismissPrompt();
+
+    const wrapper = mount(SettingsPanel);
+    await flushPromises();
+    expect(wrapper.get('[data-testid="update-status"]').text()).toBe('Está disponível o FLIP 0.5.0');
+
+    await wrapper.get('[data-testid="install-update"]').trigger('click');
+    await flushPromises();
+    expect(update.downloadAndInstall).toHaveBeenCalledOnce();
+    expect(relaunch).toHaveBeenCalledOnce();
+  });
+
+  it('checks when asked, and says whether it worked', async () => {
+    const wrapper = mount(SettingsPanel);
+    await flushPromises();
+
+    check.mockResolvedValueOnce(null);
+    await wrapper.get('[data-testid="check-update"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.get('[data-testid="update-status"]').text()).toBe('Tem a versão mais recente.');
+
+    check.mockRejectedValueOnce(new Error('offline'));
+    await wrapper.get('[data-testid="check-update"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.get('[data-testid="update-status"]').text()).toBe('Não foi possível procurar atualizações.');
+
+    check.mockResolvedValueOnce({ version: '0.5.0', downloadAndInstall: vi.fn() });
+    await wrapper.get('[data-testid="check-update"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="install-update"]').exists()).toBe(true);
   });
 });
