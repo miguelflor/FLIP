@@ -53,7 +53,7 @@
           <span class="hidden xl:inline">{{ t('schedule.calendar') }}</span>
         </button>
         <button
-          :disabled="loading || !!error"
+          :disabled="loading || !!error || !gridEvents.length"
           :title="t('schedule.exportPng')"
           class="flex items-center gap-1.5 p-2 xl:px-3 xl:py-1.5 bg-white border border-slate-200 text-slate-600 rounded-md hover:shadow-sm transition-all text-xs font-medium hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
           @click="exportPng"
@@ -70,7 +70,7 @@
         <button
           type="button"
           :title="t('schedule.previousWeek')"
-          class="p-1.5 bg-white border border-slate-200 text-slate-600 rounded-md hover:shadow-sm transition-all hover:bg-slate-50"
+          :class="BUTTON"
           @click="previousWeek"
         >
           <ChevronLeft class="w-4 h-4" />
@@ -79,7 +79,7 @@
           type="button"
           :disabled="weekOffset === 0"
           :title="t('schedule.thisWeek')"
-          class="px-2 py-1.5 bg-white border border-slate-200 text-slate-600 rounded-md hover:shadow-sm transition-all hover:bg-slate-50 font-medium disabled:opacity-50"
+          :class="BUTTON"
           @click="thisWeek"
         >
           {{ t('schedule.thisWeek') }}
@@ -87,7 +87,7 @@
         <button
           type="button"
           :title="t('schedule.nextWeek')"
-          class="p-1.5 bg-white border border-slate-200 text-slate-600 rounded-md hover:shadow-sm transition-all hover:bg-slate-50"
+          :class="BUTTON"
           @click="nextWeek"
         >
           <ChevronRight class="w-4 h-4" />
@@ -144,6 +144,15 @@
       class="text-center py-16 text-red-400 text-sm"
     >
       <ClipLinkText :text="error" />
+    </div>
+
+    <!-- Empty week -->
+    <div
+      v-else-if="!gridEvents.length"
+      data-testid="empty-week"
+      class="py-16 text-center text-slate-400 text-sm"
+    >
+      {{ emptyMessage }}
     </div>
 
     <!-- Calendar grid -->
@@ -293,8 +302,9 @@ import { toBlob } from "html-to-image";
 import ClipLinkText from "./ClipLinkText.vue";
 import { useClipQuery } from "../composables/useClipQuery";
 import { useToast } from "../composables/useToast";
+import { BUTTON } from "../lib/buttons";
 import { isCancelled, saveDownload, savedMessage } from "../lib/downloads";
-import { extractYearForRequest, isCurrentPeriod, type Period } from "../lib/academic";
+import { extractYearForRequest, isCurrentPeriod, periodDates, type Period } from "../lib/academic";
 import { localStamp, scheduleToIcs, utcStamp } from "../lib/ics";
 import { locale, t, translateError } from "../lib/i18n";
 import {
@@ -364,8 +374,22 @@ const { data: testsData } = useClipQuery<Test[]>(
 
 const tests = computed(() => testsData.value ?? []);
 
+// The selected semester's real dates, so classes can be hidden outside it and a past
+// semester can be browsed from its own first week instead of today's.
+const period = computed(() => {
+  if (!props.year || !props.period) return null;
+  return periodDates(extractYearForRequest(props.year), props.period as Period);
+});
+
 const weekOffset = ref(0);
-const weekStartDate = computed(() => weekStart(now.value, weekOffset.value));
+watch([() => props.year, () => props.period], () => (weekOffset.value = 0));
+
+const weekAnchor = computed(() =>
+  period.value && !isCurrentPeriod(props.year, props.period, now.value)
+    ? period.value.start
+    : now.value,
+);
+const weekStartDate = computed(() => weekStart(weekAnchor.value, weekOffset.value));
 
 const dateFor = (day: Weekday) => {
   const date = new Date(weekStartDate.value);
@@ -394,13 +418,29 @@ const testEvents = computed<TestEvent[]>(() =>
     : [],
 );
 
-const classEvents = computed<GridEvent[]>(() =>
-  showClasses.value ? schedule.value.map((item) => ({ ...item, kind: "class" })) : [],
-);
+const classEvents = computed<GridEvent[]>(() => {
+  if (!showClasses.value) return [];
+  return schedule.value
+    .filter((item) => {
+      if (!period.value) return true;
+      const date = dateFor(item.weekday);
+      return date >= period.value.start && date <= period.value.end;
+    })
+    .map((item) => ({ ...item, kind: "class" }));
+});
 
 const gridEvents = computed<GridEvent[]>(() => [...classEvents.value, ...testEvents.value]);
 
 const weekDays = computed(() => scheduleDays(gridEvents.value));
+
+const emptyMessage = computed(() => {
+  if (!showClasses.value && !showTests.value) return t("schedule.nothingEnabled");
+  if (!showClasses.value) {
+    return testsAvailable.value ? t("schedule.noTests") : t("schedule.noClasses");
+  }
+  if (!showTests.value || !testsAvailable.value) return t("schedule.noClasses");
+  return t("schedule.noEvents");
+});
 
 const minHour = computed(() => {
   if (!gridEvents.value.length) return 8;
@@ -475,10 +515,15 @@ const getTypeStyle = (type: ClassType) => {
   }
 };
 
-const eventStyle = (event: GridEvent) =>
-  event.kind === "test"
-    ? "bg-amber-100 border-l-[3px] border-amber-400 text-amber-900"
-    : getTypeStyle(event.class_type);
+const eventStyle = (event: GridEvent) => {
+  if (event.kind !== "test") return getTypeStyle(event.class_type);
+  // The dashed bottom shows that CLIP gives a start time but no end time; a dashed
+  // outline marks a test the student is not enrolled in, matching the tests list.
+  return [
+    "bg-amber-100 border-l-[3px] border-amber-400 text-amber-900 border-b-2 border-b-amber-400 [border-bottom-style:dashed]",
+    event.test.enrolled ? "" : "outline-2 outline-dashed outline-amber-600",
+  ].join(" ");
+};
 
 const eventKey = (event: GridEvent) =>
   event.kind === "test"
@@ -488,7 +533,13 @@ const eventKey = (event: GridEvent) =>
 const eventTitle = (event: GridEvent) => {
   if (event.kind === "test") {
     const rooms = event.test.rooms.join(", ");
-    return `${event.test.unit} · ${event.test.name}\n${formatTime(event.time_start)} – ${formatTime(event.time_end)}\n${rooms}`;
+    const lines = [
+      `${event.test.unit} · ${event.test.name}`,
+      t("schedule.testStarts", { time: formatTime(event.time_start) }),
+      rooms,
+    ];
+    if (!event.test.enrolled) lines.push(t("tests.notEnrolled"));
+    return lines.filter(Boolean).join("\n");
   }
   return `${event.class} · ${event.class_type}.${event.class_number}\n${formatTime(event.time_start)} – ${formatTime(event.time_end)}\n${event.location}`;
 };
