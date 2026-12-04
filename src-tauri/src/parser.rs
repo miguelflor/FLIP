@@ -255,8 +255,10 @@ pub fn parse_schedule(html: &str) -> Result<Schedule, String> {
     let mut schedule = Schedule::default();
 
     // Each tr is half an hour in clip schedule
-    for row in &rows[1..] {
-        hm.add_half_hour();
+    for (i, row) in rows.iter().enumerate().skip(1) {
+        if i > 1 {
+            hm.add_half_hour();
+        } 
         let td_select = Selector::parse("td").unwrap();
         let columns: Vec<_> = row.select(&td_select).collect();
 
