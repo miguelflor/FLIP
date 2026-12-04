@@ -41,9 +41,9 @@ pub fn net_error(e: reqwest::Error) -> String {
     .to_string()
 }
 
-/// CLIP answered `url` with an error status.
-pub fn http_error(url: &str, status: reqwest::StatusCode) -> String {
-    log::warn!("CLIP answered {url} with {status}");
+/// CLIP answered `request` with an error status.
+pub fn http_error(request: impl std::fmt::Display, status: reqwest::StatusCode) -> String {
+    log::warn!("CLIP answered {request} with {status}");
     format!("clip_http_error|{}", status.as_u16())
 }
 

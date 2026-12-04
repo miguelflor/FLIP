@@ -12,12 +12,15 @@ use crate::constants::USER_AGENT;
 use crate::errors::{
     http_error, is_raides_redirect, net_error, RAIDES_REQUIRED, SESSION_EXPIRED, UNKNOWN_STUDENT,
 };
+use crate::request::Request;
 use crate::AppState;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Longest wait for the next bytes of a response: a slow download that keeps moving is fine,
 /// a CLIP that stops answering is not.
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
+/// What CLIP's forms send, and so what a request body is.
+const FORM_CONTENT_TYPE: &str = "application/x-www-form-urlencoded";
 
 /// A fresh client with its own cookie jar, for one CLIP login.
 pub fn new_http_client() -> Result<Client, String> {
@@ -87,21 +90,21 @@ fn check_student(aluno_ids: &HashMap<String, String>, student_id: &str) -> Resul
     }
 }
 
-/// GETs a CLIP url. When CLIP's session has expired it serves its login page instead,
-/// so this logs the same client back in with the saved login and retries once.
-pub async fn fetch(client: &ClipClient, url: &str) -> Result<Vec<u8>, String> {
-    match get(&client.http, url).await? {
+/// Sends a request to CLIP. When CLIP's session has expired it serves its login page instead,
+/// so this logs the same client back in with the saved login and sends it again once.
+pub async fn fetch(client: &ClipClient, request: &Request) -> Result<Vec<u8>, String> {
+    match send(&client.http, request).await? {
         Some(bytes) => Ok(bytes),
         None => {
             let _relogin = client.relogin.lock().await;
             // Another request may have logged back in while this one waited
-            if let Some(bytes) = get(&client.http, url).await? {
+            if let Some(bytes) = send(&client.http, request).await? {
                 return Ok(bytes);
             }
             let password =
                 saved_password_for(&client.username, load_credentials()).ok_or(SESSION_EXPIRED)?;
             post_login(&client.http, &client.username, &password).await?;
-            get(&client.http, url)
+            send(&client.http, request)
                 .await?
                 .ok_or_else(|| SESSION_EXPIRED.to_string())
         }
@@ -117,10 +120,16 @@ fn saved_password_for(username: &str, saved: Option<(String, String)>) -> Option
 }
 
 /// `None` when CLIP answered with its login page.
-async fn get(client: &Client, url: &str) -> Result<Option<Vec<u8>>, String> {
-    let response = client.get(url).send().await.map_err(net_error)?;
+async fn send(client: &Client, request: &Request) -> Result<Option<Vec<u8>>, String> {
+    let mut builder = client.request(request.method.clone(), &request.url);
+    if let Some(body) = &request.body {
+        builder = builder
+            .header(CONTENT_TYPE, FORM_CONTENT_TYPE)
+            .body(body.clone());
+    }
+    let response = builder.send().await.map_err(net_error)?;
     if !response.status().is_success() {
-        return Err(http_error(url, response.status()));
+        return Err(http_error(request, response.status()));
     }
     if is_raides_redirect(response.url()) {
         return Err(RAIDES_REQUIRED.to_string());
@@ -142,6 +151,7 @@ pub fn is_login_page(html: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::request::RequestKind;
 
     #[test]
     fn detects_clip_login_page() {
@@ -183,7 +193,7 @@ mod tests {
             .unwrap();
         let client = ClipClient::new(http, "");
         let started = std::time::Instant::now();
-        let err = fetch(&client, &format!("http://{addr}/page"))
+        let err = fetch(&client, &Request::file(format!("http://{addr}/page")))
             .await
             .unwrap_err();
         assert_eq!(err, crate::errors::CLIP_TIMEOUT);
@@ -209,10 +219,31 @@ mod tests {
             .create();
         // No saved login for this user: had it tried to log in, it would have failed.
         let client = ClipClient::new(Client::new(), "nobody-saved");
-        let bytes = fetch(&client, &format!("{}/page", server.url()))
+        let bytes = fetch(&client, &Request::file(format!("{}/page", server.url())))
             .await
             .unwrap();
         assert_eq!(bytes, b"<html>ok</html>");
+    }
+
+    #[tokio::test]
+    async fn fetch_posts_the_body_as_a_form() {
+        let mut server = mockito::Server::new_async().await;
+        let mock = server
+            .mock("POST", "/page")
+            .match_header("content-type", FORM_CONTENT_TYPE)
+            .match_body("age=20")
+            .with_header("content-type", "text/html")
+            .with_body("<html>ok</html>")
+            .create();
+        let client = ClipClient::new(Client::new(), "");
+        let request = Request::post(
+            RequestKind::Tests,
+            format!("{}/page", server.url()),
+            b"age=20".to_vec(),
+        );
+        let bytes = fetch(&client, &request).await.unwrap();
+        assert_eq!(bytes, b"<html>ok</html>");
+        mock.assert();
     }
 
     #[tokio::test]
@@ -224,7 +255,7 @@ mod tests {
             .with_body("<html>ok</html>")
             .create();
         let client = ClipClient::new(Client::new(), "");
-        let bytes = fetch(&client, &format!("{}/page", server.url()))
+        let bytes = fetch(&client, &Request::file(format!("{}/page", server.url())))
             .await
             .unwrap();
         assert_eq!(bytes, b"<html>ok</html>");
