@@ -55,9 +55,8 @@ import { useClipQuery } from '../composables/useClipQuery';
 import { storage } from '../lib/storage';
 import { t } from '../lib/i18n';
 import {
-  currentLectiveYear,
   currentPeriod as todaysPeriod,
-  extractYearForRequest,
+  isCurrentPeriod as currentPeriodMatches,
   type Period,
 } from '../lib/academic';
 
@@ -114,21 +113,15 @@ const selectPeriodLabel = (label: string) => {
   if (period) selectPeriod(period);
 };
 
-const currentPeriod = todaysPeriod();
-const currentYear = currentLectiveYear();
+const todaysSemester = todaysPeriod();
 
 // CLIP's tests page only lists the current semester
-const isCurrentPeriod = computed(
-  () =>
-    selectedPeriod.value === currentPeriod &&
-    !!selectedYear.value &&
-    extractYearForRequest(selectedYear.value) === currentYear,
-);
+const isCurrentPeriod = computed(() => currentPeriodMatches(selectedYear.value, selectedPeriod.value));
 
 // Fall back to today's semester, else the first period offered.
 watch(availablePeriods, (periods) => {
   if (!periods.length || (selectedPeriod.value && periods.includes(selectedPeriod.value))) return;
-  selectPeriod(periods.includes(currentPeriod) ? currentPeriod : periods[0]);
+  selectPeriod(periods.includes(todaysSemester) ? todaysSemester : periods[0]);
 });
 
 const selectYear = (year: string) => {

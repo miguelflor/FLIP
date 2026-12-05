@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { currentLectiveYear, currentPeriod, extractYearForRequest, periodDates } from './academic';
+import { currentLectiveYear, currentPeriod, extractYearForRequest, isCurrentPeriod, periodDates } from './academic';
 
 const day = (iso: string) => new Date(`${iso}T12:00`);
 
@@ -35,5 +35,14 @@ describe('academic calendar', () => {
     expect([iso(s1.start), iso(s1.end)]).toEqual(['2025-09-02', '2026-01-17']);
     expect([iso(s2.start), iso(s2.end)]).toEqual(['2026-02-23', '2026-07-07']);
     expect(periodDates('2026', 't2')).toEqual(s2);
+  });
+
+  it('recognises the current period from a displayed year and period', () => {
+    const today = day('2026-03-02');
+    expect(isCurrentPeriod('2025/26', 's2', today)).toBe(true);
+    expect(isCurrentPeriod('2026', 's2', today)).toBe(true);
+    expect(isCurrentPeriod('2025/26', 's1', today)).toBe(false);
+    expect(isCurrentPeriod('2024/25', 's2', today)).toBe(false);
+    expect(isCurrentPeriod(null, 's2', today)).toBe(false);
   });
 });

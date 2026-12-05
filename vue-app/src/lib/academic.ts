@@ -39,6 +39,19 @@ export const currentLectiveYear = (today = new Date()): string =>
   String(today.getFullYear() + (monthDay(today) >= md(YEAR_START) ? 1 : 0));
 
 /**
+ * Whether a displayed year ("2025/26" or "2026") and period are the ones today falls in.
+ * CLIP's tests page only lists the current semester, so tests are only shown against it.
+ */
+export const isCurrentPeriod = (
+  year: string | null,
+  period: string | null,
+  today = new Date(),
+): boolean =>
+  !!year &&
+  extractYearForRequest(year) === currentLectiveYear(today) &&
+  period === currentPeriod(today);
+
+/**
  * First and last day of a period of a lective year ("2026" for 2025/26). Trimesters have no
  * dates of their own here, so they take their semester's.
  */
